@@ -571,3 +571,45 @@ html[data-theme="dark"] {
 @media print {
   html[data-theme="dark"] { color-scheme: light; --ink: #16213b; --ink-2: #44506a; --muted: #7a859c; --line: #e4e8f1; --bg: #fff; --card: #fff; --card-2: #fff; --head: #0a1d44; --track: #eef1f6; --rowline: #f0f2f7; --thead: #f7f8fc; }
 }
+
+/* ---------- hover motion: data reacts when pointed at ---------- */
+.kpi, .execitem, .ostile, .bdbox, .dtier, .bar, .dlegend2 li, .table tbody tr, .bdcard, .panel, .card { transition: transform .22s cubic-bezier(.2, .8, .2, 1), box-shadow .22s, background-color .18s, border-color .18s, opacity .18s; }
+.kicon, .eicon, .oic, .hic, .dti, .dgi, .rank, .bar .rk, .bdicon { transition: transform .25s cubic-bezier(.3, 1.4, .5, 1); }
+.cbar, .cpt, .pt { transition: transform .22s cubic-bezier(.3, 1.4, .5, 1), opacity .18s, filter .18s; transform-box: fill-box; }
+.cbar { transform-origin: 50% 100%; } .cpt, .pt { transform-origin: center; }
+.dseg { transition: stroke-width .2s, opacity .18s; cursor: pointer; }
+.dlegend2 li { cursor: default; border-radius: 10px; }
+
+@media (hover: hover) {
+  .table tbody tr:hover { box-shadow: inset 3px 0 0 var(--post-red); }
+  .table tbody tr:hover td.qty, .table tbody tr:hover td.money { color: var(--post-red); }
+  .dlegend2 li:hover, .dlegend2 li.on { background: color-mix(in srgb, var(--c) 10%, transparent); }
+  .linked .dseg:not(.on), .linked .dlegend2 li:not(.on) { opacity: .4; }
+  .dseg.on, .dseg:hover { stroke-width: 38; }
+  .bar:hover { background: color-mix(in srgb, var(--indigo) 7%, transparent); border-radius: 10px; }
+  .bar:hover .fill { filter: brightness(1.12) saturate(1.2); }
+  .combowrap svg:hover .cbar:not(:hover) { opacity: .55; }
+  .cbar:hover { filter: brightness(1.1) drop-shadow(0 4px 8px rgba(0, 0, 0, .18)); }
+  .card.panel:hover, .card:has(> .tablehead):hover { border-color: color-mix(in srgb, var(--indigo) 30%, var(--line)); }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .kpi:hover, .execitem:hover, .ostile:hover { transform: translateY(-4px); box-shadow: 0 14px 30px rgba(15, 27, 51, .14); }
+  .bdbox:hover, .dtier:hover { transform: translateY(-3px) scale(1.02); box-shadow: 0 10px 22px rgba(15, 27, 51, .14); }
+  .kpi:hover .kicon, .execitem:hover .eicon, .ostile:hover .oic, .dtier:hover .dti, .dlegend2 li:hover .dgi, .bdcard:hover .bdicon { transform: scale(1.15) rotate(-6deg); }
+  .card:hover > .panelhead .hic, .card:hover > .tablehead .hic, .card:hover .exechead .hic { transform: scale(1.08) rotate(-4deg); }
+  .kpi:hover .value, .ostile:hover b, .execitem:hover .ebig { transform: scale(1.04); transform-origin: left center; }
+  .kpi .value, .ostile b, .ebig { display: inline-block; transition: transform .25s cubic-bezier(.3, 1.4, .5, 1); }
+  .ostile b { display: block; }
+  .dlegend2 li:hover, .dlegend2 li.on { transform: translateX(4px); }
+  .bar:hover { transform: translateX(4px); }
+  .bar:hover .rk, .table tbody tr:hover .rank { transform: scale(1.18); }
+  .cbar:hover { transform: scaleY(1.04) scaleX(1.06); }
+  .cpt:hover { transform: scale(1.4); }
+  .pt.on { transform: scale(1.7); }
+  .dbar i, .toptable .mini i, .bar .fill { transform-origin: left center; animation: growx .7s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .cbar { animation: growy .6s cubic-bezier(.2, .8, .2, 1) backwards; }
+}
+@keyframes growx { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes growy { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+[data-theme="dark"] .kpi:hover, [data-theme="dark"] .execitem:hover, [data-theme="dark"] .ostile:hover, [data-theme="dark"] .bdbox:hover, [data-theme="dark"] .dtier:hover { box-shadow: 0 14px 30px rgba(0, 0, 0, .45); }
+@media print { .kpi, .execitem, .ostile, .bdbox, .dtier, .bar, .cbar, .dbar i, .bar .fill { animation: none !important; transform: none !important; } }

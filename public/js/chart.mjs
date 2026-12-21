@@ -89,14 +89,15 @@ export function renderLineChart(host, series, { hidden = new Set(), tooltip, emp
         el('text', { x: X(p.minute), y: H - m.b - 8, 'text-anchor': 'middle', fill: tc('#dc2626', '#ff6b61'), 'font-size': 14, 'font-weight': 800 }, g).textContent = '!';
         continue;
       }
-      el('circle', { cx: X(p.minute), cy: Y(p.qty), r: 5, fill: p.complete ? s.color : tc('#fff', '#121b2f'), stroke: s.color, 'stroke-width': 2.5, 'stroke-dasharray': p.complete ? '' : '3 2' }, g);
+      el('circle', { class: 'pt', 'data-m': p.minute, cx: X(p.minute), cy: Y(p.qty), r: 5, fill: p.complete ? s.color : tc('#fff', '#121b2f'), stroke: s.color, 'stroke-width': 2.5, 'stroke-dasharray': p.complete ? '' : '3 2' }, g);
     }
   }
   const guide = el('line', { y1: m.t, y2: H - m.b, stroke: tc('#0f2a5f', '#c7d2fe'), 'stroke-width': 1, opacity: 0 }, svg);
   host.appendChild(svg);
 
   if (!tooltip) return;
-  const hide = () => { tooltip.classList.add('hidden'); guide.setAttribute('opacity', 0); };
+  const mark = t => svg.querySelectorAll('.pt').forEach(el => el.classList.toggle('on', el.dataset.m === String(t)));
+  const hide = () => { tooltip.classList.add('hidden'); guide.setAttribute('opacity', 0); mark(null); };
   const show = evt => {
     const r = svg.getBoundingClientRect();
     const px = ((evt.clientX - r.left) / r.width) * W;
@@ -104,6 +105,7 @@ export function renderLineChart(host, series, { hidden = new Set(), tooltip, emp
     for (const t of times) if (Math.abs(X(t) - px) < Math.abs(X(best) - px)) best = t;
     if (Math.abs(X(best) - px) > 60) return hide();
     guide.setAttribute('x1', X(best)); guide.setAttribute('x2', X(best)); guide.setAttribute('opacity', .35);
+    mark(best);
     let html = '';
     for (const s of visible) {
       const i = s.points.findIndex(p => p.minute === best);

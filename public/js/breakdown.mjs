@@ -115,12 +115,12 @@ function renderCombo() {
     if (!g.missing && !g.invalid && g.amount != null) o += `<text x="${X(i)}" y="${H - m.b + 38}" text-anchor="middle" class="barval${narrow ? ' sm' : ''}" fill="${st.c}">${narrow ? fmtInt(Math.round(g.amount)) : fmtMoney(g.amount) + ' บาท'}</text>`;
     if (g.missing || g.invalid || g.amount == null) { o += `<text x="${X(i)}" y="${m.t + ph - 8}" text-anchor="middle" class="ax">ไม่มีข้อมูล</text>`; return; }
     const y = YA(g.amount), h = m.t + ph - y;
-    o += `<rect x="${X(i) - bw / 2}" y="${y}" width="${bw}" height="${Math.max(h, g.amount > 0 ? 2 : 0)}" rx="6" fill="${st.c}"><title>${esc(st.word)}: ${fmtMoney(g.amount)} บาท</title></rect>`;
+    o += `<rect class="cbar" data-g="${g.group}" x="${X(i) - bw / 2}" y="${y}" width="${bw}" height="${Math.max(h, g.amount > 0 ? 2 : 0)}" rx="6" fill="${st.c}"><title>${esc(st.word)}: ${fmtMoney(g.amount)} บาท</title></rect>`;
   });
   const pts = gs.map((g, i) => (g.missing || g.invalid ? null : [X(i), YQ(g.qty), g])).filter(Boolean);
   if (pts.length > 1) o += `<polyline points="${pts.map(p => p.slice(0, 2).join(',')).join(' ')}" fill="none" stroke="${tc('#dc2626', '#ff6b61')}" stroke-width="3" stroke-linejoin="round"/>`;
   pts.forEach(([x, y, g]) => {
-    o += `<circle cx="${x}" cy="${y}" r="7" fill="${tc('#fff', '#121b2f')}" stroke="${tc('#dc2626', '#ff6b61')}" stroke-width="3"><title>${esc(GROUP_STYLE.cod[g.group].word)}: ${fmtInt(g.qty)} ชิ้น</title></circle>`;
+    o += `<circle class="cpt" data-g="${g.group}" cx="${x}" cy="${y}" r="7" fill="${tc('#fff', '#121b2f')}" stroke="${tc('#dc2626', '#ff6b61')}" stroke-width="3"><title>${esc(GROUP_STYLE.cod[g.group].word)}: ${fmtInt(g.qty)} ชิ้น</title></circle>`;
     o += `<text x="${x + 12}" y="${y + 4}" class="ptval">${fmtInt(g.qty)} ชิ้น</text>`;
   });
   host.innerHTML = svgEl(W, H, o) + '<div class="combolegend"><span><i class="ln"></i>จำนวนชิ้นงาน (ชิ้น)</span><span><i class="sq"></i>ยอดเงินคงค้าง (บาท)</span></div>';
@@ -151,7 +151,7 @@ function renderDonut() {
   let off = 0, segs = `<circle cx="110" cy="110" r="${r}" fill="none" stroke="${tc('#eef1f6', '#1f2a42')}" stroke-width="30"/>`;
   live.forEach((g, i) => {
     const st = GROUP_STYLE.return[g.group], len = Math.max(lens[i] - gap, 1);
-    segs += `<circle cx="110" cy="110" r="${r}" fill="none" stroke="${st.c}" stroke-width="30" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 110 110)"><title>${esc(groupLabel(g.group))}: ${fmtInt(g.qty)} ชิ้น (${pct2(share(g.qty))})</title></circle>`;
+    segs += `<circle class="dseg" data-g="${g.group}" cx="110" cy="110" r="${r}" fill="none" stroke="${st.c}" stroke-width="30" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 110 110)"><title>${esc(groupLabel(g.group))}: ${fmtInt(g.qty)} ชิ้น (${pct2(share(g.qty))})</title></circle>`;
     off += lens[i];
   });
   segs += `<text x="110" y="96" text-anchor="middle" class="dnl">ยอดรวม</text><text x="110" y="124" text-anchor="middle" class="dnv">${fmtInt(total)}</text><text x="110" y="144" text-anchor="middle" class="dnl">ชิ้น</text>`;
@@ -168,10 +168,23 @@ function renderDonut() {
     const bad = g.missing || g.invalid;
     const v = g.missing ? '<span class="t-none">ไม่มีข้อมูล</span>' : g.invalid ? '<span class="t-up">ไม่ถูกต้อง</span>'
       : `<b class="${CRITICAL.includes(g.group) && g.qty > 0 ? 't-up' : ''}">${fmtInt(g.qty)}</b><small>${pct2(p)}</small>`;
-    return `<li style="--c:${st.c}"><span class="dgi">${ic(st.ic)}</span><span class="dgl">${esc(groupLabel(g.group))}<em>${st.word}</em></span><span class="dbar"><i style="width:${bad || !g.qty ? 0 : Math.max(p, 0.8)}%"></i></span><span class="lv">${v}</span></li>`;
+    return `<li style="--c:${st.c}" data-g="${g.group}"><span class="dgi">${ic(st.ic)}</span><span class="dgl">${esc(groupLabel(g.group))}<em>${st.word}</em></span><span class="dbar"><i style="width:${bad || !g.qty ? 0 : Math.max(p, 0.8)}%"></i></span><span class="lv">${v}</span></li>`;
   }).join('');
   host.innerHTML = `<div class="dwrap"><div class="dtop"><div class="dchart">${svgEl(220, 220, segs)}</div><div class="dtiers">${tiers}</div></div>
     <ul class="dlegend2">${rows}</ul>${widened ? '<p class="dnote">* ช่วงที่มีสัดส่วนน้อยกว่า 1.5% ขยายส่วนโค้งให้มองเห็นได้ ตัวเลขและแถบด้านล่างเป็นสัดส่วนจริง</p>' : ''}</div>`;
+  linkHover(host);
+}
+
+// Pointing at a slice or its legend row highlights both, and dims the other groups.
+function linkHover(host) {
+  const set = g => {
+    host.classList.toggle('linked', !!g);
+    host.querySelectorAll('[data-g]').forEach(el => el.classList.toggle('on', el.dataset.g === g));
+  };
+  host.querySelectorAll('[data-g]').forEach(el => {
+    el.addEventListener('pointerenter', () => set(el.dataset.g));
+    el.addEventListener('pointerleave', () => set(''));
+  });
 }
 
 /* ---------- COD Top 15 table ---------- */
