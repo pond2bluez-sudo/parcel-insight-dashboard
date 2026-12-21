@@ -27,8 +27,9 @@ button, input, select { font: inherit; color: inherit; }
   border-right: 4px solid var(--post-red); }
 .brand { display: flex; align-items: center; gap: 12px; padding: 4px 8px 26px; }
 .mark { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-weight: 800; color: #fff; background: linear-gradient(140deg, #ff4b3e, var(--post-red-dark)); box-shadow: 0 8px 20px rgba(226, 35, 26, .45); }
-.brandname { font-weight: 800; font-size: 16px; color: #fff; }
-.brandsub { font-size: 9.5px; letter-spacing: 1.4px; color: #93a3c9; }
+.brandname { font-weight: 800; font-size: 13.5px; line-height: 1.3; color: #fff; letter-spacing: .1px; }
+.brandsub { font-size: 11px; line-height: 1.4; margin-top: 3px; color: #b9c6e6; }
+.brand .mark { flex: none; }
 .sidetitle { font-size: 10.5px; letter-spacing: 1.2px; color: #8a9bc4; padding: 0 12px 8px; text-transform: uppercase; }
 .navlist { display: flex; flex-direction: column; gap: 4px; }
 .nav { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border: 0; border-radius: 12px; background: transparent; color: #c2cdea; cursor: pointer; text-align: left; font-size: 13.5px; font-weight: 600; transition: background .15s, color .15s; }
@@ -39,7 +40,8 @@ button, input, select { font: inherit; color: inherit; }
 .clocklabel { font-size: 11px; color: #8a9bc4; }
 .clock { font-size: 30px; font-weight: 800; color: #fff; letter-spacing: -.5px; }
 .clockdate { font-size: 12px; color: #c2cdea; }
-.sideinfo p { font-size: 11px; color: #8a9bc4; margin: 10px 0 0; }
+.sideinfo p { font-size: 11px; line-height: 1.5; color: #8a9bc4; margin: 10px 0 0; }
+.sideinfo p.copy { margin-top: 6px; color: #b9c6e6; font-weight: 600; }
 .main { min-width: 0; padding: 24px clamp(14px, 2.6vw, 36px) 40px; display: flex; flex-direction: column; gap: 16px; }
 
 /* top */
@@ -87,7 +89,7 @@ button, input, select { font: inherit; color: inherit; }
 .kpitop { display: flex; align-items: center; gap: 8px; position: relative; z-index: 1; }
 .kicon { flex: none; width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; font-size: 13px; font-weight: 800; color: #fff; background: var(--k); box-shadow: 0 4px 10px color-mix(in srgb, var(--k) 35%, transparent); }
 .kpi .label { font-size: 12px; font-weight: 700; color: var(--ink-2); line-height: 1.3; }
-.kpi .value { font-size: 31px; font-weight: 800; letter-spacing: -.8px; position: relative; z-index: 1; line-height: 1.1; color: var(--k); font-family: 'Manrope', var(--font); font-variant-numeric: tabular-nums; display: flex; align-items: baseline; gap: 2px; flex-wrap: wrap; }
+.kpi .value { font-size: 31px; font-weight: 800; letter-spacing: -.8px; position: relative; z-index: 1; line-height: 1.1; color: var(--k); font-family: 'Manrope', var(--font); font-variant-numeric: tabular-nums; display: flex; align-items: baseline; gap: 2px; flex-wrap: nowrap; white-space: nowrap; }
 .kpi .value small { font-size: 13px; font-weight: 700; color: var(--muted); margin-left: 4px; letter-spacing: 0; }
 .kpi .value .arw { font-style: normal; font-size: .6em; margin-right: 4px; transform: translateY(-.12em); }
 .kpi .note { font-size: 11.5px; color: var(--ink-2); margin-top: auto; position: relative; z-index: 1; }
@@ -219,10 +221,11 @@ button, input, select { font: inherit; color: inherit; }
 .error { color: var(--up); font-size: 12px; min-height: 16px; }
 .toast { position: fixed; z-index: 50; right: 20px; bottom: 20px; max-width: 420px; padding: 12px 16px; border-radius: 12px; background: var(--navy-900); color: #fff; font-size: 13px; box-shadow: var(--shadow-lg); }
 .footer { font-size: 11.5px; color: var(--muted); padding: 4px 2px; }
+.footer .copyline { display: block; margin-top: 4px; font-size: 11.5px; font-weight: 600; color: var(--navy-700); }
 .mobilenav { display: none; }
 
 /* responsive */
-@media (max-width: 1280px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1500px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1080px) {
   .layout { grid-template-columns: 84px minmax(0, 1fr); }
   .sidebar { padding: 20px 10px; align-items: center; }

@@ -1,4 +1,8 @@
-# Parcel Insight — รายงานงานคงค้างระหว่างวัน
+# QMS COD & RETURN REMINDER ปข.5
+
+ส่วนบริการหลังการขายและคุณภาพ ปข.5 — รายงานงานคงค้างระหว่างวัน (Parcel Insight)
+
+© Copyright Nawaphat Pansrupworrachot
 
 แดชบอร์ด COD Reminder, Return Minder และ Movement Notifications ที่แสดงผลตาม **เวลาของชุดข้อมูลจริงถึงระดับนาที** (Asia/Bangkok) และวิเคราะห์แนวโน้มงานคงค้างระหว่างวัน
 
