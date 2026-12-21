@@ -2,6 +2,7 @@
 // Return share donut and the COD Top 15 offices table. Uses one data time per category.
 import { groupLabel, timeLabel, thaiDate, fmtInt, fmtMoney, groupSnapshot, mergeOffices } from './core.mjs';
 import { ic } from './icons.mjs';
+import { tc } from './theme.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -9,16 +10,16 @@ const pct2 = v => (Math.round(v * 100) / 100).toFixed(2) + '%';
 
 export const GROUP_STYLE = {
   cod: {
-    '1': { c: '#1e3a8a', tone: 'slate', word: 'ค้างส่ง 1 วัน', ic: 'clock' },
+    '1': { get c() { return tc('#1e3a8a', '#6d8dff'); }, tone: 'slate', word: 'ค้างส่ง 1 วัน', ic: 'clock' },
     '2-4': { c: '#f59e0b', tone: 'amber', word: 'ค้างส่ง 2-4 วัน', ic: 'hourglass' },
     '5': { c: '#dc2626', tone: 'red', word: 'ค้างส่ง 5 วัน', ic: 'alert' }
   },
   return: {
-    '1-4': { c: '#1e3a8a', tone: 'blue', word: 'ปกติ', ic: 'check' },
+    '1-4': { get c() { return tc('#1e3a8a', '#6d8dff'); }, tone: 'blue', word: 'ปกติ', ic: 'check' },
     '5': { c: '#f59e0b', tone: 'amber', word: 'เฝ้าระวัง', ic: 'eye' },
     '6-7': { c: '#f97316', tone: 'orange', word: 'เร่งส่งคืน', ic: 'hourglass' },
     '8-14': { c: '#dc2626', tone: 'red', word: 'เกินกำหนด', ic: 'alert' },
-    '15': { c: '#7f1d1d', tone: 'crit', word: 'วิกฤตสูงสุด', ic: 'flame' }
+    '15': { get c() { return tc('#7f1d1d', '#fb7185'); }, tone: 'crit', word: 'วิกฤตสูงสุด', ic: 'flame' }
   }
 };
 const CRITICAL = ['8-14', '15'];
@@ -102,7 +103,7 @@ function renderCombo() {
   let o = '';
   for (let i = 0; i <= 5; i++) {
     const y = m.t + ph - (ph * i) / 5;
-    o += `<line x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}" stroke="#edf0f6"/>`;
+    o += `<line x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}" stroke="${tc('#edf0f6', '#25314a')}"/>`;
     o += `<text x="${m.l - 8}" y="${y + 4}" text-anchor="end" class="ax">${kfmt((maxA * i) / 5)}</text>`;
     o += `<text x="${W - m.r + 8}" y="${y + 4}" class="ax">${fmtInt(Math.round((maxQ * i) / 5))}</text>`;
   }
@@ -117,9 +118,9 @@ function renderCombo() {
     o += `<rect x="${X(i) - bw / 2}" y="${y}" width="${bw}" height="${Math.max(h, g.amount > 0 ? 2 : 0)}" rx="6" fill="${st.c}"><title>${esc(st.word)}: ${fmtMoney(g.amount)} บาท</title></rect>`;
   });
   const pts = gs.map((g, i) => (g.missing || g.invalid ? null : [X(i), YQ(g.qty), g])).filter(Boolean);
-  if (pts.length > 1) o += `<polyline points="${pts.map(p => p.slice(0, 2).join(',')).join(' ')}" fill="none" stroke="#dc2626" stroke-width="3" stroke-linejoin="round"/>`;
+  if (pts.length > 1) o += `<polyline points="${pts.map(p => p.slice(0, 2).join(',')).join(' ')}" fill="none" stroke="${tc('#dc2626', '#ff6b61')}" stroke-width="3" stroke-linejoin="round"/>`;
   pts.forEach(([x, y, g]) => {
-    o += `<circle cx="${x}" cy="${y}" r="7" fill="#fff" stroke="#dc2626" stroke-width="3"><title>${esc(GROUP_STYLE.cod[g.group].word)}: ${fmtInt(g.qty)} ชิ้น</title></circle>`;
+    o += `<circle cx="${x}" cy="${y}" r="7" fill="${tc('#fff', '#121b2f')}" stroke="${tc('#dc2626', '#ff6b61')}" stroke-width="3"><title>${esc(GROUP_STYLE.cod[g.group].word)}: ${fmtInt(g.qty)} ชิ้น</title></circle>`;
     o += `<text x="${x + 12}" y="${y + 4}" class="ptval">${fmtInt(g.qty)} ชิ้น</text>`;
   });
   host.innerHTML = svgEl(W, H, o) + '<div class="combolegend"><span><i class="ln"></i>จำนวนชิ้นงาน (ชิ้น)</span><span><i class="sq"></i>ยอดเงินคงค้าง (บาท)</span></div>';
@@ -147,7 +148,7 @@ function renderDonut() {
   const lens = raw.map((l, i) => (small[i] ? minLen : bigSum ? (l / bigSum) * rest : l));
   const widened = small.some(Boolean) && live.length > 1;
   const gap = live.length > 1 ? 2 : 0;
-  let off = 0, segs = `<circle cx="110" cy="110" r="${r}" fill="none" stroke="#eef1f6" stroke-width="30"/>`;
+  let off = 0, segs = `<circle cx="110" cy="110" r="${r}" fill="none" stroke="${tc('#eef1f6', '#1f2a42')}" stroke-width="30"/>`;
   live.forEach((g, i) => {
     const st = GROUP_STYLE.return[g.group], len = Math.max(lens[i] - gap, 1);
     segs += `<circle cx="110" cy="110" r="${r}" fill="none" stroke="${st.c}" stroke-width="30" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 110 110)"><title>${esc(groupLabel(g.group))}: ${fmtInt(g.qty)} ชิ้น (${pct2(share(g.qty))})</title></circle>`;

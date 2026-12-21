@@ -1,5 +1,6 @@
 // SVG line chart on a real time scale (minutes), no library.
 import { fmtInt, fmtPct, comparePoints, durationLabel } from './core.mjs';
+import { tc } from './theme.mjs';
 
 const NS = 'http://www.w3.org/2000/svg';
 const el = (name, attrs = {}, parent) => {
@@ -70,8 +71,8 @@ export function renderLineChart(host, series, { hidden = new Set(), tooltip, emp
     const x = X(t);
     const row = x - lastX[0] >= 40 ? 0 : x - lastX[1] >= 40 ? 1 : 0;
     lastX[row] = x;
-    el('line', { x1: x, x2: x, y1: H - m.b, y2: H - m.b + 5 + row * 14, stroke: '#c9d0e0' }, axis);
-    el('text', { x, y: H - m.b + 17 + row * 14, 'text-anchor': 'middle', 'font-weight': 700, fill: '#44506a' }, axis).textContent = clock(t);
+    el('line', { x1: x, x2: x, y1: H - m.b, y2: H - m.b + 5 + row * 14, stroke: tc('#c9d0e0', '#3a4762') }, axis);
+    el('text', { x, y: H - m.b + 17 + row * 14, 'text-anchor': 'middle', 'font-weight': 700, fill: tc('#44506a', '#b4bfd6') }, axis).textContent = clock(t);
   });
   el('text', { x: m.l, y: H - 6, 'text-anchor': 'start' }, axis).textContent = 'เวลาของชุดข้อมูล (ระยะห่างตามเวลาจริง)';
 
@@ -81,17 +82,17 @@ export function renderLineChart(host, series, { hidden = new Set(), tooltip, emp
       const a = s.points[i - 1], b = s.points[i];
       if (a.qty == null || b.qty == null) continue;
       const ok = comparePoints(b, a).comparable;
-      el('line', { x1: X(a.minute), y1: Y(a.qty), x2: X(b.minute), y2: Y(b.qty), stroke: ok ? s.color : '#b8c0d2', 'stroke-width': ok ? 3 : 2, 'stroke-dasharray': ok ? '' : '5 5', 'stroke-linecap': 'round' }, g);
+      el('line', { x1: X(a.minute), y1: Y(a.qty), x2: X(b.minute), y2: Y(b.qty), stroke: ok ? s.color : tc('#b8c0d2', '#55627e'), 'stroke-width': ok ? 3 : 2, 'stroke-dasharray': ok ? '' : '5 5', 'stroke-linecap': 'round' }, g);
     }
     for (const p of s.points) {
       if (p.qty == null) {
-        el('text', { x: X(p.minute), y: H - m.b - 8, 'text-anchor': 'middle', fill: '#dc2626', 'font-size': 14, 'font-weight': 800 }, g).textContent = '!';
+        el('text', { x: X(p.minute), y: H - m.b - 8, 'text-anchor': 'middle', fill: tc('#dc2626', '#ff6b61'), 'font-size': 14, 'font-weight': 800 }, g).textContent = '!';
         continue;
       }
-      el('circle', { cx: X(p.minute), cy: Y(p.qty), r: 5, fill: p.complete ? s.color : '#fff', stroke: s.color, 'stroke-width': 2.5, 'stroke-dasharray': p.complete ? '' : '3 2' }, g);
+      el('circle', { cx: X(p.minute), cy: Y(p.qty), r: 5, fill: p.complete ? s.color : tc('#fff', '#121b2f'), stroke: s.color, 'stroke-width': 2.5, 'stroke-dasharray': p.complete ? '' : '3 2' }, g);
     }
   }
-  const guide = el('line', { y1: m.t, y2: H - m.b, stroke: '#0f2a5f', 'stroke-width': 1, opacity: 0 }, svg);
+  const guide = el('line', { y1: m.t, y2: H - m.b, stroke: tc('#0f2a5f', '#c7d2fe'), 'stroke-width': 1, opacity: 0 }, svg);
   host.appendChild(svg);
 
   if (!tooltip) return;

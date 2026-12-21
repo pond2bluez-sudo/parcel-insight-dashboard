@@ -6,11 +6,14 @@ import {
 import { renderLineChart, changeText } from './chart.mjs';
 import { renderBreakdown, initBreakdown } from './breakdown.mjs';
 import { ic, hydrateIcons } from './icons.mjs';
+import { initTheme, isDark, tc } from './theme.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Thailand Post palette: navy, post red, royal blue, gold. Trend colours (green/red chips) stay separate.
-const COLORS = { all: '#0f2a5f', cod: '#e2231a', return: '#1d4ed8', movement: '#f59e0b' };
+const COLORS_LIGHT = { all: '#0f2a5f', cod: '#e2231a', return: '#1d4ed8', movement: '#f59e0b' };
+const COLORS_DARK = { all: '#c7d2fe', cod: '#ff5a4f', return: '#60a5fa', movement: '#fbbf24' };
+const COLORS = new Proxy({}, { get: (_, k) => (isDark() ? COLORS_DARK : COLORS_LIGHT)[k] });
 const GROUP_COLORS = ['#e2231a', '#1d4ed8', '#f59e0b', '#0d9488', '#7c3aed'];
 const TITLES = { all: 'ภาพรวมทั้งหมด', cod: 'COD Reminder', return: 'Return Minder', movement: 'Movement Notifications' };
 
@@ -703,6 +706,10 @@ function initUpload() {
 function init() {
   tick(); setInterval(tick, 15000);
   hydrateIcons();
+  const themeLabel = () => { $('themeBtn').querySelector('.tlabel').textContent = isDark() ? 'โหมดสว่าง' : 'โหมดมืด'; };
+  const toggleTheme = initTheme(() => { themeLabel(); render(); });
+  themeLabel();
+  $('themeBtn').onclick = toggleTheme;
   initBreakdown(csvDownload);
   document.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => setCategory(b.dataset.cat)));
   $('viewDate').addEventListener('change', e => setDate(e.target.value));
