@@ -7,8 +7,9 @@ import { renderLineChart, changeText } from './chart.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const COLORS = { all: '#1b2c5c', cod: '#4f46e5', return: '#0d9488', movement: '#0284c7' };
-const GROUP_COLORS = ['#4f46e5', '#0d9488', '#0284c7', '#7c3aed', '#64748b'];
+// Thailand Post palette: navy, post red, royal blue, gold. Trend colours (green/red chips) stay separate.
+const COLORS = { all: '#0f2a5f', cod: '#e2231a', return: '#1d4ed8', movement: '#f59e0b' };
+const GROUP_COLORS = ['#e2231a', '#1d4ed8', '#f59e0b', '#0d9488', '#7c3aed'];
 const TITLES = { all: 'ภาพรวมทั้งหมด', cod: 'COD Reminder', return: 'Return Minder', movement: 'Movement Notifications' };
 
 const state = {
@@ -133,8 +134,12 @@ function renderSelectors(points) {
   opts($('customBase'), state.customBase, points, points.length ? `ครั้งแรก (${points[0].label} น.)` : 'ไม่มีข้อมูล');
 }
 
-function kpi(label, value, note, cls = '') {
-  return `<article class="card kpi ${cls}"><div class="label">${label}</div><div class="value">${value}</div><div class="note">${note}</div></article>`;
+const ARROW = { down: '▼', up: '▲', flat: '●', none: '' };
+// Coloured change chip: green when work went down, red when it went up, grey otherwise.
+const chip = (cls, text) => `<span class="chg ${cls}">${ARROW[cls] ? `<i>${ARROW[cls]}</i>` : ''}${text}</span>`;
+const arw = cls => (ARROW[cls] ? `<i class="arw">${ARROW[cls]}</i>` : '');
+function kpi(label, value, note, cls = '', icon = '•', tone = 'navy') {
+  return `<article class="card kpi ${cls} tone-${tone}"><div class="kpitop"><span class="kicon">${icon}</span><div class="label">${label}</div></div><div class="value">${value}</div><div class="note">${note}</div></article>`;
 }
 function renderKpis(points) {
   const s = daySummary(points);
@@ -142,25 +147,25 @@ function renderKpis(points) {
   const cards = [];
   const latestUploaded = s.latest ? s.latest.uploads.map(u => u.uploadedAt).sort().pop() : null;
   if (s.first) {
-    cards.push(kpi('จำนวนชิ้นงานเริ่มต้น', `${fmtInt(s.first.qty)}<small>ชิ้น</small>`, `เวลา ${s.first.label} น.`));
-    cards.push(kpi('จำนวนชิ้นงานล่าสุด', `${fmtInt(s.last.qty)}<small>ชิ้น</small>`, `เวลา ${s.last.label} น.${isCod && s.last.amount != null ? ` · เงินค้างส่ง ${fmtMoney(s.last.amount)} บาท` : ''}`, 'teal'));
+    cards.push(kpi('จำนวนชิ้นงานเริ่มต้น', `${fmtInt(s.first.qty)}<small>ชิ้น</small>`, `เวลา ${s.first.label} น.`, '', '◔', 'navy'));
+    cards.push(kpi('จำนวนชิ้นงานล่าสุด', `${fmtInt(s.last.qty)}<small>ชิ้น</small>`, `เวลา ${s.last.label} น.${isCod && s.last.amount != null ? ` · เงินค้างส่ง ${fmtMoney(s.last.amount)} บาท` : ''}`, '', '◉', 'hero'));
   } else {
-    cards.push(kpi('จำนวนชิ้นงานเริ่มต้น', '—', 'ยังไม่มีช่วงที่ข้อมูลครบ', 'none'));
-    cards.push(kpi('จำนวนชิ้นงานล่าสุด', '—', 'ยังไม่มีช่วงที่ข้อมูลครบ', 'none'));
+    cards.push(kpi('จำนวนชิ้นงานเริ่มต้น', '—', 'ยังไม่มีช่วงที่ข้อมูลครบ', 'none', '◔'));
+    cards.push(kpi('จำนวนชิ้นงานล่าสุด', '—', 'ยังไม่มีช่วงที่ข้อมูลครบ', 'none', '◉'));
   }
   const c = s.cmp;
   if (c && c.comparable) {
     const cls = trendCls(c.diff);
     const word = c.diff > 0 ? 'เพิ่มขึ้นสะสม' : 'ลดลงสะสม';
-    cards.push(kpi(`จำนวนชิ้นงาน${word}`, `${fmtInt(Math.abs(c.diff))}<small>ชิ้น</small>`, `${s.first.label} → ${s.last.label} น. · ${trendWord(c.diff)}`, cls));
-    cards.push(kpi(`เปอร์เซ็นต์${word}`, c.pctDecrease == null ? '—' : fmtPct(Math.abs(c.pctDecrease)), c.pctDecrease == null ? c.reason : (c.diff > 0 ? 'สูตร (ล่าสุด − เริ่มต้น) ÷ เริ่มต้น × 100' : 'สูตร (เริ่มต้น − ล่าสุด) ÷ เริ่มต้น × 100'), c.pctDecrease == null ? 'none' : cls));
+    cards.push(kpi(`จำนวนชิ้นงาน${word}`, `${arw(cls)}${fmtInt(Math.abs(c.diff))}<small>ชิ้น</small>`, `${s.first.label} → ${s.last.label} น. · ${trendWord(c.diff)}`, cls, ARROW[cls] || '●', cls));
+    cards.push(kpi(`เปอร์เซ็นต์${word}`, c.pctDecrease == null ? '—' : `${arw(cls)}${fmtPct(Math.abs(c.pctDecrease))}`, c.pctDecrease == null ? c.reason : (c.diff > 0 ? 'สูตร (ล่าสุด − เริ่มต้น) ÷ เริ่มต้น × 100' : 'สูตร (เริ่มต้น − ล่าสุด) ÷ เริ่มต้น × 100'), c.pctDecrease == null ? 'none' : cls, '%', c.pctDecrease == null ? 'navy' : cls));
   } else {
     const why = c ? c.reason : (s.note || 'ต้องมีอย่างน้อย 2 ช่วงที่ข้อมูลครบ');
-    cards.push(kpi('จำนวนชิ้นงานลดลงสะสม', '—', esc(why), 'none'));
-    cards.push(kpi('เปอร์เซ็นต์ลดลงสะสม', '—', 'เปรียบเทียบไม่ได้', 'none'));
+    cards.push(kpi('จำนวนชิ้นงานลดลงสะสม', '—', esc(why), 'none', '▼'));
+    cards.push(kpi('เปอร์เซ็นต์ลดลงสะสม', '—', 'เปรียบเทียบไม่ได้', 'none', '%'));
   }
-  cards.push(kpi('ชุดข้อมูลที่อัปโหลด', `${fmtInt(s.uploadsCount)}<small>ชุด</small>`, `${s.pointsCount} ช่วงเวลา · ${thaiDate(state.date, true)}`));
-  cards.push(kpi('เวลาอัปเดตล่าสุด', s.latest ? `${s.latest.label}<small>น.</small>` : '—', latestUploaded ? `บันทึกเข้าระบบ ${bkkTime(latestUploaded).time} น.` : 'ยังไม่มีการอัปโหลด', s.latest ? '' : 'none'));
+  cards.push(kpi('ชุดข้อมูลที่อัปโหลด', `${fmtInt(s.uploadsCount)}<small>ชุด</small>`, `${s.pointsCount} ช่วงเวลา · ${thaiDate(state.date, true)}`, '', '⇪', 'gold'));
+  cards.push(kpi('เวลาอัปเดตล่าสุด', s.latest ? `${s.latest.label}<small>น.</small>` : '—', latestUploaded ? `บันทึกเข้าระบบ ${bkkTime(latestUploaded).time} น.` : 'ยังไม่มีการอัปโหลด', s.latest ? '' : 'none', '◷', 'blue'));
   $('kpis').innerHTML = cards.join('');
   const parts = [];
   if (s.first && s.last) parts.push(`ช่วงเปรียบเทียบ <b>${s.first.label} น. → ${s.last.label} น.</b> (${durationLabel(c ? c.minutes : 0)})`);
@@ -206,7 +211,7 @@ function cmpCells(cmp) {
   const pct = cmp.pctChange == null ? '<span class="t-none">ไม่คำนวณ (ฐาน 0)</span>'
     : cmp.diff === 0 ? '0.00%' : `${cmp.diff < 0 ? 'ลดลง' : 'เพิ่มขึ้น'} ${fmtPct(Math.abs(cmp.pctChange))}`;
   const rate = cmp.ratePerHour == null ? '—' : cmp.ratePerHour === 0 ? '0' : `${cmp.ratePerHour > 0 ? 'ลด' : 'เพิ่ม'} ${fmtInt(Math.abs(cmp.ratePerHour))}/ชม.`;
-  return [durationLabel(cmp.minutes), `<span class="t-${cls}">${diff}</span>`, `<span class="t-${cls}">${pct}</span>`, rate, `<span class="pill ${cls}">${trendWord(cmp.diff)}</span>`];
+  return [durationLabel(cmp.minutes), chip(cls, diff), cmp.pctChange == null ? pct : chip(cls, pct), rate, `<span class="pill ${cls}">${trendWord(cmp.diff)}</span>`];
 }
 function trendNote(r) {
   const notes = [];
@@ -229,8 +234,8 @@ function renderTrend(rows) {
     const note = trendNote(r);
     const sets = r.point.uploads.map(u => comboLabel(comboOf(u))).join(', ');
     return { text: `${r.point.label} ${note} ${sets}`.toLowerCase(), html: `<tr>
-      <td class="num">${r.seq}</td><td class="strong">${esc(r.point.label)} น.</td>
-      <td class="num strong">${r.point.qty == null ? '<span class="t-up">ไม่ถูกต้อง</span>' : fmtInt(r.point.qty)}</td>
+      <td class="num"><span class="seq">${r.seq}</span></td><td class="strong">${esc(r.point.label)} น.</td>
+      <td class="num qty">${r.point.qty == null ? '<span class="t-up">ไม่ถูกต้อง</span>' : fmtInt(r.point.qty)}</td>
       <td>${r.base ? esc(r.base.label) + ' น.' : '—'}</td><td>${dur}</td><td class="num">${diff}</td><td class="num">${pct}</td><td class="num">${rate}</td><td>${trend}</td>
       <td class="wrap">${esc(note) || '<span class="t-none">—</span>'}</td></tr>` };
   }).filter(r => !q || r.text.includes(q));
@@ -263,7 +268,7 @@ function renderOffices(points, rows) {
     if (r.status === 'nobase') return '<small class="t-none">ยอดเริ่มต้น</small>';
     if (r.status === 'incomparable') return '<small class="t-none">เปรียบเทียบไม่ได้</small>';
     if (r.diff === 0) return '<small class="t-flat">คงที่</small>';
-    return `<small class="t-${trendCls(r.diff)}">${r.diff < 0 ? '▼' : '▲'} ${fmtInt(Math.abs(r.diff))}${r.pct == null ? '' : ` (${fmtPct(Math.abs(r.pct))})`}</small>`;
+    return chip(trendCls(r.diff), `${fmtInt(Math.abs(r.diff))}${r.pct == null ? '' : ` · ${fmtPct(Math.abs(r.pct))}`}`);
   };
   $('topChart').innerHTML = top.length ? top.map(r => `<div class="bar"><div class="rk">${r.rank}</div>
     <div><div class="nm"><small>${esc(r.code)}</small>${esc(r.name)}</div><div class="track"><div class="fill" style="width:${(r.qty / max) * 100}%"></div></div></div>
@@ -281,10 +286,10 @@ function renderOffices(points, rows) {
   const list = all.filter(r => !q || `${r.code} ${r.name}`.toLowerCase().includes(q));
   $('officeTable').innerHTML = `<thead><tr><th class="num">อันดับ</th><th>รหัสที่ทำการ</th><th>ชื่อที่ทำการ</th><th class="num">จำนวนชิ้นคงค้าง</th>${isCod ? '<th class="num">เงินค้างส่ง (บาท)</th>' : ''}<th class="num">ยอดช่วงเทียบ</th><th class="num">ผลต่าง</th><th class="num">% เปลี่ยนแปลง</th><th>สถานะ</th></tr></thead>
     <tbody>${list.map(r => `<tr><td class="num">${r.rank ?? '—'}</td><td class="strong">${esc(r.code)}</td><td>${esc(r.name)}</td>
-      <td class="num strong">${r.status === 'gone' ? '<span class="t-none">ไม่พบ</span>' : fmtInt(r.qty)}</td>${isCod ? `<td class="num">${r.status === 'gone' ? '—' : fmtMoney(r.amount)}</td>` : ''}
+      <td class="num qty">${r.status === 'gone' ? '<span class="t-none">ไม่พบ</span>' : fmtInt(r.qty)}</td>${isCod ? `<td class="num">${r.status === 'gone' ? '—' : fmtMoney(r.amount)}</td>` : ''}
       <td class="num">${r.baseQty == null ? '—' : fmtInt(r.baseQty)}</td>
-      <td class="num">${r.diff == null ? '—' : `<span class="t-${trendCls(r.diff)}">${r.diff > 0 ? '+' : ''}${fmtInt(r.diff)}</span>`}</td>
-      <td class="num">${r.diff == null ? '—' : r.pct == null ? '<span class="t-none">ฐาน 0</span>' : `<span class="t-${trendCls(r.diff)}">${r.pct > 0 ? '+' : ''}${fmtPct(r.pct)}</span>`}</td>
+      <td class="num">${r.diff == null ? '—' : chip(trendCls(r.diff), `${r.diff > 0 ? '+' : ''}${fmtInt(r.diff)}`)}</td>
+      <td class="num">${r.diff == null ? '—' : r.pct == null ? '<span class="t-none">ฐาน 0</span>' : chip(trendCls(r.diff), `${r.pct > 0 ? '+' : ''}${fmtPct(r.pct)}`)}</td>
       <td>${statusPill(r)}</td></tr>`).join('') || `<tr><td class="emptycell" colspan="9">${all.length ? 'ไม่พบที่ทำการที่ค้นหา' : 'ไม่มีข้อมูลที่ทำการ'}</td></tr>`}</tbody>`;
 }
 
@@ -298,7 +303,7 @@ function renderSets() {
     const up = bkkTime(u.uploadedAt);
     const warn = [u.issueSummary, ...(u.warnings || []).map(w => w.reason)].filter(Boolean);
     return `<tr><td class="strong">${esc(timeLabel(u.dataAt, state.date))} น.</td><td>${esc(CATEGORIES[u.category].label)}</td><td>${esc(groupLabel(u.group))}</td><td>${esc(thaiDate(u.reportDate, true))}</td>
-      <td class="num strong">${u.totalQty == null ? '<span class="t-up">ไม่ถูกต้อง</span>' : fmtInt(u.totalQty)}</td><td class="num">${u.category === 'cod' ? fmtMoney(u.totalAmount) : '—'}</td>
+      <td class="num qty">${u.totalQty == null ? '<span class="t-up">ไม่ถูกต้อง</span>' : fmtInt(u.totalQty)}</td><td class="num">${u.category === 'cod' ? fmtMoney(u.totalAmount) : '—'}</td>
       <td class="num">${fmtInt(u.rowCount)} / ${fmtInt(u.officeCount)}</td><td>${esc(u.fileName || '—')}${u.countMode === 'rowcount' ? ' <span class="pill warn">นับแถว</span>' : ''}</td>
       <td>${up === '—' ? esc(u.uploadedAt || '—') : `${esc(thaiDate(up.date, true))} ${up.time} น.`}</td>
       <td class="wrap">${warn.length ? `<span class="warnline">${esc([...new Set(warn)].join(' · '))}</span>` : '<span class="t-none">—</span>'}</td>

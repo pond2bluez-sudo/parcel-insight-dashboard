@@ -91,7 +91,7 @@ export function renderLineChart(host, series, { hidden = new Set(), tooltip, emp
       el('circle', { cx: X(p.minute), cy: Y(p.qty), r: 5, fill: p.complete ? s.color : '#fff', stroke: s.color, 'stroke-width': 2.5, 'stroke-dasharray': p.complete ? '' : '3 2' }, g);
     }
   }
-  const guide = el('line', { y1: m.t, y2: H - m.b, stroke: '#4f46e5', 'stroke-width': 1, opacity: 0 }, svg);
+  const guide = el('line', { y1: m.t, y2: H - m.b, stroke: '#0f2a5f', 'stroke-width': 1, opacity: 0 }, svg);
   host.appendChild(svg);
 
   if (!tooltip) return;
