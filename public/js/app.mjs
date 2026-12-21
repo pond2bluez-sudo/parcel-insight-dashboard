@@ -69,6 +69,7 @@ async function load() {
     if (ticket !== state.loading) return;
     state.uploads = data.uploads || [];
     render();
+    if (state.admin) { up.dayCache.clear(); refreshTimeChips(); refreshQueue(); }
   } catch (e) {
     if (ticket !== state.loading) return;
     state.uploads = [];
@@ -320,6 +321,7 @@ async function checkSession() {
   $('adminBtn').textContent = state.admin ? 'ออกจากระบบ' : 'เข้าสู่ระบบผู้ดูแล';
   $('uploadPanel').classList.toggle('hidden', !state.admin);
   renderSets();
+  if (state.admin) { refreshTimeChips(); refreshQueue(); }
 }
 function initLogin() {
   $('adminBtn').onclick = async () => {
@@ -337,7 +339,9 @@ function initLogin() {
   };
 }
 
-const up = { headers: [], raw: [], txt: [], headerRow: -1, fileName: '', dayCache: new Map() };
+/* ---------- batch upload (several files share one data time) ---------- */
+const up = { items: [], seq: 0, dayCache: new Map(), saving: false };
+
 // Accepts 16:30, 16.30, 1630, 9:05 → 24-hour HH:MM (minute precision, never rounded).
 function normTime(v) {
   const m = String(v || '').trim().match(/^(\d{1,2})[:.]?(\d{2})$/);
@@ -350,11 +354,6 @@ function upDataAt() {
   if (!isDate(date) || !time) return '';
   return `${$('upNextDay').checked ? addDays(date, 1) : date}T${time}`;
 }
-function syncUpGroups() {
-  const cat = $('upCat').value, groups = CATEGORIES[cat].groups;
-  $('upGroupField').classList.toggle('hidden', !groups.length);
-  $('upGroup').replaceChildren(new Option('— เลือกช่วงวันคงค้าง —', ''), ...groups.map(g => new Option(groupLabel(g), g)));
-}
 async function dayFor(date) {
   if (date === state.date) return state.uploads;
   if (!up.dayCache.has(date)) up.dayCache.set(date, api('day?date=' + date).then(d => d.uploads || []).catch(() => []));
@@ -363,141 +362,222 @@ async function dayFor(date) {
 async function refreshTimeChips() {
   const date = $('upDate').value;
   const list = isDate(date) ? await dayFor(date) : [];
-  const times = [...new Set(list.filter(u => u.source === 'upload').map(u => u.dataAt))].sort().slice(-6);
+  const times = [...new Set(list.filter(u => u.source === 'upload').map(u => u.dataAt))].sort().slice(-8);
   $('upTimeChips').replaceChildren(...(times.length ? times.map(t => {
     const b = document.createElement('button');
     b.className = 'chip'; b.type = 'button'; b.textContent = timeLabel(t, date);
-    b.onclick = () => { $('upTime').value = t.slice(11, 16); $('upNextDay').checked = t.slice(0, 10) !== date; updateUpload(); };
+    b.onclick = () => { $('upTime').value = t.slice(11, 16); $('upNextDay').checked = t.slice(0, 10) !== date; refreshQueue(); };
     return b;
-  }) : [Object.assign(document.createElement('span'), { className: 'sub', textContent: 'ยังไม่มี' })]));
+  }) : [Object.assign(document.createElement('span'), { className: 'sub', textContent: 'ยังไม่มีรอบในวันนี้' })]));
 }
-function mappingSelect(id, idx, optional) {
-  const sel = $(id);
-  sel.replaceChildren(new Option(optional ? '— ไม่มี —' : '— เลือกคอลัมน์ —', '-1'), ...up.headers.map((h, i) => new Option(h || `คอลัมน์ ${i + 1}`, String(i))));
-  sel.value = String(idx);
+
+// Guess the work type from the file name, then from the columns.
+function guessCategory(name, cols) {
+  const n = name.toLowerCase();
+  if (/cod/.test(n)) return 'cod';
+  if (/return|ตีกลับ|คืน/.test(n)) return 'return';
+  if (/movement|move/.test(n)) return 'movement';
+  if (cols.amount >= 0) return 'cod';
+  if (cols.qty >= 0) return 'return';
+  return 'movement';
 }
-async function readFile(file) {
-  if (!window.XLSX) throw new Error('ยังโหลดตัวอ่าน Excel ไม่เสร็จ กรุณาลองอีกครั้ง');
-  // CSV is read as text so office codes such as 01000 keep their leading zeros.
-  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false, raw: /\.csv$/i.test(file.name) });
-  const sheet = wb.Sheets[wb.SheetNames[0]];
-  up.raw = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: null, blankrows: false });
-  up.txt = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: null, blankrows: false });
-  up.headerRow = findHeaderRow(up.raw);
-  up.headers = up.headerRow >= 0 ? (up.raw[up.headerRow] || []).map(h => String(h ?? '').trim()) : [];
-  up.fileName = file.name;
-  const c = detectColumns(up.headers);
-  mappingSelect('mapCode', c.code, false); mappingSelect('mapName', c.name, true); mappingSelect('mapQty', c.qty, true); mappingSelect('mapAmount', c.amount, true);
-  $('upMapping').classList.toggle('hidden', up.headerRow < 0);
-  $('upFileName').textContent = `${file.name} · ชีต ${wb.SheetNames[0]}`;
-}
-function computePending() {
-  const cat = $('upCat').value, catDef = CATEGORIES[cat];
-  if (up.headerRow < 0) return null;
-  const cols = { seq: -1, code: Number($('mapCode').value), name: Number($('mapName').value), qty: Number($('mapQty').value), amount: Number($('mapAmount').value) };
-  const ex = extractRecords(up.raw, up.txt, cols, up.headerRow);
-  const mode = cols.qty >= 0 ? 'quantity' : (catDef.requireQty ? 'quantity' : 'rowcount');
-  const sum = cols.qty < 0 && catDef.requireQty
-    ? { valid: false, totalQty: null, totalAmount: null, rowCount: ex.records.length, offices: [], issues: [{ reason: 'ไม่พบคอลัมน์ จำนวน(ชิ้น) — COD และ Return ต้องรวมจากคอลัมน์นี้ ห้ามใช้จำนวนแถว' }], warnings: [], duplicates: [] }
-    : summarize(ex.records, { category: cat, mode, hasAmount: cols.amount >= 0 });
-  if (mode === 'rowcount') sum.warnings.unshift({ reason: 'ไฟล์ไม่มีคอลัมน์ จำนวน(ชิ้น) — Movement นับ 1 แถว = 1 ชิ้น' });
-  if (cols.code < 0) sum.warnings.unshift({ reason: 'ไม่ได้เลือกคอลัมน์รหัสที่ทำการ' });
-  ex.skipped.forEach(s => sum.warnings.push({ line: s.line, reason: s.reason }));
-  return { cat, mode, cols, records: ex.records, sum };
-}
-async function updateUpload() {
-  const pending = up.headerRow >= 0 ? computePending() : null;
-  state.pending = pending;
-  const pv = $('upPreview');
-  if (!pending) {
-    pv.classList.toggle('hidden', !up.fileName);
-    pv.innerHTML = up.fileName ? '<span class="issue">ไม่พบแถวหัวคอลัมน์ในชีตแรก</span>' : '';
-  } else {
-    const s = pending.sum, isCod = pending.cat === 'cod';
-    const list = (items, cls) => items.length ? `<ul>${items.slice(0, 8).map(i => `<li class="${cls}">${i.line ? `แถว ${i.line}: ` : ''}${i.field ? esc(i.field) + ' ' : ''}${esc(i.reason)}${i.value ? ` (“${esc(i.value)}”)` : ''}</li>`).join('')}${items.length > 8 ? `<li class="${cls}">และอีก ${items.length - 8} รายการ</li>` : ''}</ul>` : '';
-    pv.classList.remove('hidden');
-    pv.innerHTML = `<div class="stats">
-      <div class="stat"><b class="${s.valid ? '' : 'issue'}">${s.valid ? fmtInt(s.totalQty) : 'ไม่แสดงยอด'}</b><span>จำนวนชิ้นรวม (จาก${pending.mode === 'rowcount' ? 'จำนวนแถว' : 'คอลัมน์ จำนวน(ชิ้น)'})</span></div>
-      <div class="stat"><b>${fmtInt(s.rowCount)}</b><span>แถวข้อมูล</span></div>
-      <div class="stat"><b>${s.valid ? fmtInt(s.offices.length) : '—'}</b><span>ที่ทำการ${s.duplicates.length ? ` · ซ้ำ ${s.duplicates.length} รหัส` : ''}</span></div>
-      <div class="stat"><b>${isCod ? fmtMoney(s.totalAmount) : '—'}</b><span>${isCod ? 'เงินค้างส่งรวม (บาท) — แยกจากจำนวนชิ้น' : 'เงินค้างส่ง (เฉพาะ COD)'}</span></div></div>
-      ${s.issues.length ? `<div class="issue"><b>ข้อมูลจำนวนชิ้นไม่ถูกต้อง ${fmtInt(s.issues.length)} รายการ — บันทึกไม่ได้จนกว่าจะแก้ไฟล์</b></div>${list(s.issues, 'issue')}` : ''}
-      ${list(s.warnings, 'warnline')}`;
+// Aging group from the file name, e.g. "return_8-14วัน.xlsx", "COD 2-4 days.xlsx". Empty when unsure.
+function guessGroup(name, cat) {
+  const n = name.toLowerCase().replace(/[–—_]/g, '-');
+  const groups = [...CATEGORIES[cat].groups].sort((a, b) => b.length - a.length);
+  for (const g of groups) {
+    const re = new RegExp(`(^|[^\\d])${g.replace('-', '\\s*-\\s*')}\\s*(วัน|d\\b|day)`);
+    if (re.test(n)) return g;
   }
-  // matching set
-  const cat = $('upCat').value, group = CATEGORIES[cat].groups.length ? $('upGroup').value : '';
+  return '';
+}
+
+async function addFiles(files) {
+  if (!window.XLSX) { toast('ยังโหลดตัวอ่าน Excel ไม่เสร็จ กรุณาลองอีกครั้ง'); return; }
+  for (const file of files) {
+    const item = { id: ++up.seq, fileName: file.name, size: file.size, status: 'ready', message: '', confirm: false };
+    try {
+      if (file.size > 10 * 1024 * 1024) throw new Error('ไฟล์ใหญ่เกิน 10 MB');
+      const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false, raw: /\.csv$/i.test(file.name) });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      item.sheet = wb.SheetNames[0];
+      item.raw = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: null, blankrows: false });
+      item.txt = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: null, blankrows: false });
+      item.headerRow = findHeaderRow(item.raw);
+      item.headers = item.headerRow >= 0 ? (item.raw[item.headerRow] || []).map(h => String(h ?? '').trim()) : [];
+      const c = detectColumns(item.headers);
+      item.cols = { seq: -1, code: c.code, name: c.name, qty: c.qty, amount: c.amount };
+      item.cat = guessCategory(file.name, c);
+      item.group = guessGroup(file.name, item.cat);
+      if (item.headerRow < 0) { item.status = 'error'; item.message = 'ไม่พบแถวหัวคอลัมน์ในชีตแรก'; }
+    } catch (e) {
+      item.status = 'error'; item.message = 'อ่านไฟล์ไม่สำเร็จ: ' + e.message;
+    }
+    up.items.push(item);
+  }
+  await refreshQueue();
+}
+
+function computeItem(item) {
+  const catDef = CATEGORIES[item.cat];
+  const ex = extractRecords(item.raw, item.txt, item.cols, item.headerRow);
+  const mode = item.cols.qty >= 0 ? 'quantity' : (catDef.requireQty ? 'quantity' : 'rowcount');
+  const sum = item.cols.qty < 0 && catDef.requireQty
+    ? { valid: false, totalQty: null, totalAmount: null, rowCount: ex.records.length, offices: [], issues: [{ reason: 'ไม่พบคอลัมน์ จำนวน(ชิ้น) — COD และ Return ต้องรวมจากคอลัมน์นี้ ห้ามใช้จำนวนแถว' }], warnings: [], duplicates: [] }
+    : summarize(ex.records, { category: item.cat, mode, hasAmount: item.cols.amount >= 0 });
+  if (mode === 'rowcount') sum.warnings.unshift({ reason: 'ไฟล์ไม่มีคอลัมน์ จำนวน(ชิ้น) — Movement นับ 1 แถว = 1 ชิ้น' });
+  if (item.cols.code < 0) sum.warnings.unshift({ reason: 'ไม่ได้เลือกคอลัมน์รหัสที่ทำการ' });
+  ex.skipped.forEach(s => sum.warnings.push({ line: s.line, reason: s.reason }));
+  item.mode = mode; item.records = ex.records; item.sum = sum;
+}
+
+// Re-evaluate every queued file: totals, matching saved set, duplicates inside the batch, readiness.
+async function refreshQueue() {
   const date = $('upDate').value, dataAt = upDataAt();
-  const box = $('upMatch');
-  let match = null;
-  if (isDate(date) && dataAt) {
-    const list = await dayFor(date);
-    match = list.find(u => u.source === 'upload' && u.category === cat && u.group === group && u.dataAt === dataAt) || null;
-    const related = list.filter(u => u.category === cat && u.group === group && u !== match);
-    if (match) {
-      box.classList.remove('hidden');
-      box.innerHTML = `<b>พบชุดข้อมูลที่ตรงกัน — การบันทึกจะแทนที่ชุดนี้</b><ul><li>${esc(CATEGORIES[cat].label)} · ${esc(groupLabel(group))} · ${esc(thaiDate(date))} · เวลา ${esc(timeLabel(dataAt, date))} น.</li>
-        <li>จำนวนชิ้นเดิม ${fmtInt(match.totalQty)} ชิ้น · ${fmtInt(match.rowCount)} แถว · ไฟล์ ${esc(match.fileName || '—')} · บันทึกเมื่อ ${bkkTime(match.uploadedAt).time || '—'} น.</li></ul>
-        <label class="check" style="margin-top:8px"><input type="checkbox" id="upConfirm"> ยืนยันแทนที่ชุดข้อมูลเดิม</label>`;
-      $('upConfirm').onchange = syncSave;
-    } else if (related.length) {
-      box.classList.remove('hidden');
-      box.innerHTML = `<b>ชุดอื่นของ ${esc(CATEGORIES[cat].short)} ${esc(groupLabel(group))} ในวันที่นี้</b> (จะบันทึกเป็นเวลาใหม่ ไม่แทนที่)<ul>${related.map(u => `<li>${esc(timeLabel(u.dataAt, date))} น. · ${fmtInt(u.totalQty)} ชิ้น${u.source === 'legacy' ? ' · ข้อมูลเดิม' : ''}</li>`).join('')}</ul>`;
-    } else box.classList.add('hidden');
-  } else box.classList.add('hidden');
-  up.match = match;
-  syncSave();
+  const existing = isDate(date) && dataAt ? await dayFor(date) : [];
+  const keys = new Map();
+  for (const it of up.items) {
+    if (it.status === 'saved' || !it.raw) continue;
+    if (it.headerRow >= 0) computeItem(it);
+    const k = `${it.cat}|${it.group}`;
+    keys.set(k, (keys.get(k) || 0) + 1);
+  }
+  for (const it of up.items) {
+    if (it.status === 'saved' || !it.raw || it.headerRow < 0) continue;
+    const needGroup = CATEGORIES[it.cat].groups.length > 0;
+    it.match = dataAt ? existing.find(u => u.source === 'upload' && u.category === it.cat && u.group === it.group && u.dataAt === dataAt) || null : null;
+    it.dupInBatch = keys.get(`${it.cat}|${it.group}`) > 1;
+    it.problem = !it.sum.valid ? 'จำนวนชิ้นไม่ถูกต้อง — แก้ไฟล์ก่อนบันทึก'
+      : needGroup && !it.group ? 'เลือกช่วงวันคงค้าง'
+      : it.dupInBatch ? 'ประเภทงานและช่วงวันซ้ำกับไฟล์อื่นในรายการนี้'
+      : !dataAt ? 'ระบุวันที่และเวลาของชุดข้อมูล'
+      : it.match && !it.confirm ? 'มีชุดเดิมที่เวลาเดียวกัน — ติ๊กยืนยันเพื่อแทนที่'
+      : '';
+    if (it.status !== 'error' || it.sum) it.status = it.problem ? 'blocked' : 'ready';
+  }
+  renderQueue();
 }
-function syncSave() {
-  const p = state.pending, cat = $('upCat').value;
-  const groupOk = !CATEGORIES[cat].groups.length || $('upGroup').value;
-  const ok = p && p.sum.valid && groupOk && upDataAt() && (!up.match || $('upConfirm')?.checked);
-  $('upSave').disabled = !ok;
-  $('upMsg').textContent = !up.fileName ? '' : !groupOk ? 'กรุณาเลือกช่วงวันคงค้าง' : !upDataAt() ? 'กรุณาระบุวันที่และเวลา' : p && !p.sum.valid ? 'แก้ไขข้อมูลจำนวนชิ้นก่อนบันทึก' : up.match && !$('upConfirm')?.checked ? 'ยืนยันการแทนที่ก่อนบันทึก' : '';
+
+const opt = (v, label, sel) => `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(label)}</option>`;
+function itemHtml(it) {
+  const date = $('upDate').value, dataAt = upDataAt();
+  const head = `<div class="qhead"><div class="qfile"><span class="qicon">XLS</span><div><b>${esc(it.fileName)}</b><div class="sub">${it.sheet ? `ชีต ${esc(it.sheet)} · ` : ''}${fmtInt(Math.round((it.size || 0) / 1024))} KB</div></div></div>
+    ${it.status === 'saved' ? '<span class="pill down">บันทึกแล้ว</span>' : `<button class="iconbtn" data-act="remove" title="นำออก" aria-label="นำไฟล์ออก">×</button>`}</div>`;
+  if (!it.sum) return `<div class="qitem err" data-id="${it.id}">${head}<div class="qmsg issue">${esc(it.message)}</div></div>`;
+  if (it.status === 'saved') return `<div class="qitem ok" data-id="${it.id}">${head}<div class="qmsg">${esc(it.message)}</div></div>`;
+  const s = it.sum, isCod = it.cat === 'cod', groups = CATEGORIES[it.cat].groups;
+  const list = (items, cls) => items.length ? `<ul class="qlist">${items.slice(0, 6).map(i => `<li class="${cls}">${i.line ? `แถว ${i.line}: ` : ''}${i.field ? esc(i.field) + ' ' : ''}${esc(i.reason)}${i.value ? ` (“${esc(i.value)}”)` : ''}</li>`).join('')}${items.length > 6 ? `<li class="${cls}">และอีก ${items.length - 6} รายการ</li>` : ''}</ul>` : '';
+  const colSel = (key, label, optional) => `<div class="field"><label>${label}</label><select data-col="${key}">${opt('-1', optional ? '— ไม่มี —' : '— เลือก —', String(it.cols[key]))}${it.headers.map((h, i) => opt(String(i), h || `คอลัมน์ ${i + 1}`, String(it.cols[key]))).join('')}</select></div>`;
+  const badge = it.status === 'saving' ? '<span class="pill info">กำลังบันทึก…</span>'
+    : it.problem ? `<span class="pill ${s.valid ? 'warn' : 'up'}">${esc(it.problem)}</span>`
+    : `<span class="pill down">${it.match ? 'พร้อมแทนที่ชุดเดิม' : 'พร้อมบันทึก'}</span>`;
+  return `<div class="qitem ${it.problem ? (s.valid ? 'warn' : 'err') : 'ready'}" data-id="${it.id}">${head}
+    <div class="qgrid">
+      <div class="field"><label>ประเภทงาน</label><select data-f="cat">${CATEGORY_KEYS.map(k => opt(k, CATEGORIES[k].label, it.cat)).join('')}</select></div>
+      <div class="field${groups.length ? '' : ' hidden'}"><label>ช่วงวันคงค้าง</label><select data-f="group">${opt('', '— เลือก —', it.group)}${groups.map(g => opt(g, groupLabel(g), it.group)).join('')}</select></div>
+      <div class="qstat"><b class="${s.valid ? '' : 'issue'}">${s.valid ? fmtInt(s.totalQty) : '—'}</b><span>ชิ้น (${it.mode === 'rowcount' ? 'นับแถว' : 'จาก จำนวน(ชิ้น)'})</span></div>
+      <div class="qstat"><b>${fmtInt(s.rowCount)}</b><span>แถว · ${s.valid ? fmtInt(s.offices.length) : '—'} ที่ทำการ${s.duplicates.length ? ` · ซ้ำ ${s.duplicates.length}` : ''}</span></div>
+      ${isCod ? `<div class="qstat"><b>${fmtMoney(s.totalAmount)}</b><span>เงินค้างส่ง (บาท)</span></div>` : ''}
+    </div>
+    <div class="qmsg">${badge}${it.message ? ` <span class="${it.status === 'blocked' ? 'issue' : 'sub'}">${esc(it.message)}</span>` : ''}</div>
+    ${it.match ? `<div class="qmatch"><b>ชุดเดิมที่ตรงกัน:</b> ${esc(CATEGORIES[it.cat].short)} ${esc(groupLabel(it.group))} · ${esc(thaiDate(date, true))} ${esc(timeLabel(dataAt, date))} น. · ${fmtInt(it.match.totalQty)} ชิ้น · ${fmtInt(it.match.rowCount)} แถว · ไฟล์ ${esc(it.match.fileName || '—')} · บันทึกเมื่อ ${esc(bkkTime(it.match.uploadedAt).time || '—')} น.
+      <label class="check"><input type="checkbox" data-f="confirm"${it.confirm ? ' checked' : ''}> ยืนยันแทนที่ชุดเดิมด้วยไฟล์นี้</label></div>` : ''}
+    ${s.issues.length ? `<div class="issue"><b>ข้อมูลจำนวนชิ้นไม่ถูกต้อง ${fmtInt(s.issues.length)} รายการ</b></div>${list(s.issues, 'issue')}` : ''}
+    ${list(s.warnings, 'warnline')}
+    <details class="qcols"><summary>ตรวจ/ปรับคอลัมน์ที่ใช้ (หัวตารางแถวที่ ${it.headerRow + 1})</summary><div class="qgrid">${colSel('code', 'รหัสที่ทำการ')}${colSel('name', 'ชื่อที่ทำการ', true)}${colSel('qty', 'จำนวน(ชิ้น)', true)}${colSel('amount', 'จำนวนเงินค้างส่ง(บาท)', true)}</div></details>
+  </div>`;
 }
-async function saveUpload() {
-  const p = state.pending;
-  if (!p) return;
-  const cat = $('upCat').value, group = CATEGORIES[cat].groups.length ? $('upGroup').value : '', reportDate = $('upDate').value, dataAt = upDataAt();
-  $('upSave').disabled = true; $('upMsg').textContent = 'กำลังบันทึก…';
-  try {
-    const res = await api('upload', { method: 'POST', body: JSON.stringify({
-      category: cat, group, reportDate, dataAt, fileName: up.fileName, countMode: p.mode, hasAmount: p.cols.amount >= 0,
-      replace: !!up.match, records: p.records.map(r => ({ line: r.line, code: r.code, name: r.name, qty: r.qty, amount: r.amount }))
-    }) });
-    toast(`${res.replaced ? 'แทนที่' : 'บันทึก'} ${CATEGORIES[cat].short} ${groupLabel(group)} เวลา ${timeLabel(dataAt, reportDate)} น. · ${fmtInt(res.totalQty)} ชิ้น`);
-    up.dayCache.clear(); up.fileName = ''; up.headerRow = -1; state.pending = null;
-    $('upFile').value = ''; $('upFileName').textContent = 'ยังไม่ได้เลือกไฟล์'; $('upMapping').classList.add('hidden'); $('upPreview').classList.add('hidden'); $('upMatch').classList.add('hidden');
-    state.date = reportDate;
-    setCategory(cat);
+function renderQueue() {
+  const q = $('upQueue');
+  q.innerHTML = up.items.map(itemHtml).join('');
+  q.classList.toggle('hidden', !up.items.length);
+  const ready = up.items.filter(i => i.status === 'ready');
+  const pending = up.items.filter(i => i.status !== 'saved');
+  $('upSave').disabled = up.saving || !ready.length;
+  $('upSave').textContent = ready.length ? `บันทึก ${ready.length} ไฟล์` : 'บันทึกชุดข้อมูล';
+  $('upClear').classList.toggle('hidden', !up.items.length);
+  const dataAt = upDataAt(), date = $('upDate').value;
+  $('upMsg').textContent = !up.items.length ? 'เลือกหรือลากไฟล์มาวางได้หลายไฟล์ ทุกไฟล์จะใช้วันที่และเวลาเดียวกัน'
+    : !dataAt ? 'ระบุวันที่และเวลาของชุดข้อมูล (เช่น 16:30)'
+    : `${thaiDate(date)} เวลา ${timeLabel(dataAt, date)} น. · พร้อม ${ready.length}/${pending.length} ไฟล์`;
+}
+function itemOf(el) { const box = el.closest('.qitem'); return box && up.items.find(i => i.id === Number(box.dataset.id)); }
+
+async function saveAll() {
+  const date = $('upDate').value, dataAt = upDataAt();
+  const ready = up.items.filter(i => i.status === 'ready');
+  if (!ready.length || !dataAt) return;
+  up.saving = true;
+  let ok = 0, fail = 0;
+  for (const it of ready) {
+    it.status = 'saving'; renderQueue();
+    try {
+      const res = await api('upload', { method: 'POST', body: JSON.stringify({
+        category: it.cat, group: CATEGORIES[it.cat].groups.length ? it.group : '', reportDate: date, dataAt,
+        fileName: it.fileName, countMode: it.mode, hasAmount: it.cols.amount >= 0, replace: !!(it.match && it.confirm),
+        records: it.records.map(r => ({ line: r.line, code: r.code, name: r.name, qty: r.qty, amount: r.amount }))
+      }) });
+      it.status = 'saved'; ok++;
+      it.message = `${res.replaced ? 'แทนที่' : 'บันทึก'} ${CATEGORIES[it.cat].short} ${groupLabel(it.group)} · ${thaiDate(date, true)} ${timeLabel(dataAt, date)} น. · ${fmtInt(res.totalQty)} ชิ้น${res.totalAmount != null ? ` · ${fmtMoney(res.totalAmount)} บาท` : ''}`;
+    } catch (e) {
+      fail++;
+      it.status = 'blocked';
+      it.message = e.status === 409 ? 'มีชุดเดิมที่ตรงกัน กรุณาตรวจและยืนยันการแทนที่' : e.status === 401 ? 'หมดเวลาเข้าสู่ระบบ กรุณาเข้าสู่ระบบใหม่' : `บันทึกไม่สำเร็จ: ${e.message}`;
+      if (e.status === 401) { await checkSession(); break; }
+    }
+  }
+  up.saving = false;
+  up.dayCache.clear();
+  toast(`บันทึกสำเร็จ ${ok} ไฟล์${fail ? ` · ไม่สำเร็จ ${fail} ไฟล์` : ''}`);
+  if (ok) {
+    state.date = date; state.viewAt = ''; state.customBase = '';
     await load();
     refreshTimeChips();
-    syncSave();
-  } catch (e) {
-    if (e.status === 409 && e.data.existing) { up.dayCache.clear(); await load(); await updateUpload(); toast('มีชุดข้อมูลที่ตรงกัน กรุณาตรวจสอบและยืนยันการแทนที่'); }
-    else if (e.status === 422) { $('upMsg').textContent = e.message; toast(e.message); }
-    else { $('upMsg').textContent = 'บันทึกไม่สำเร็จ: ' + e.message; }
-    syncSave();
   }
+  await refreshQueue();
 }
+
 function initUpload() {
   const now = bangkokNow();
   $('upDate').value = now.date; $('upTime').value = now.time;
-  syncUpGroups();
-  $('upCat').onchange = () => { syncUpGroups(); updateUpload(); };
-  $('upTime').addEventListener('change', () => { const t = normTime($('upTime').value); if (t) $('upTime').value = t; });
-  $('upTime').addEventListener('input', () => syncSave());
-  ['upGroup', 'upTime', 'upNextDay', 'mapCode', 'mapName', 'mapQty', 'mapAmount'].forEach(id => $(id).addEventListener('change', updateUpload));
-  $('upDate').addEventListener('change', () => { refreshTimeChips(); updateUpload(); });
-  $('upNow').onclick = () => { const n = bangkokNow(); $('upDate').value = n.date; $('upTime').value = n.time; $('upNextDay').checked = false; refreshTimeChips(); updateUpload(); };
-  $('upChoose').onclick = () => $('upFile').click();
-  $('upFile').onchange = async () => {
-    const f = $('upFile').files[0];
-    if (!f) return;
-    try { await readFile(f); } catch (e) { up.headerRow = -1; up.fileName = f.name; toast('อ่านไฟล์ไม่สำเร็จ: ' + e.message); }
-    updateUpload();
-  };
-  $('upSave').onclick = saveUpload;
+  $('upTime').addEventListener('change', () => { const t = normTime($('upTime').value); if (t) $('upTime').value = t; refreshQueue(); });
+  $('upTime').addEventListener('input', () => renderQueue());
+  $('upNextDay').addEventListener('change', refreshQueue);
+  $('upDate').addEventListener('change', () => { refreshTimeChips(); refreshQueue(); });
+  $('upNow').onclick = () => { const n = bangkokNow(); $('upDate').value = n.date; $('upTime').value = n.time; $('upNextDay').checked = false; refreshTimeChips(); refreshQueue(); };
+  const drop = $('upDrop'), input = $('upFile');
+  drop.onclick = () => input.click();
+  drop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } };
+  input.onchange = async () => { const files = [...input.files]; input.value = ''; if (files.length) await addFiles(files); };
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => {
+    const files = [...(e.dataTransfer?.files || [])].filter(f => /\.(xlsx|xls|csv)$/i.test(f.name));
+    if (files.length) addFiles(files); else toast('รองรับไฟล์ .xlsx .xls .csv');
+  });
+  const q = $('upQueue');
+  q.addEventListener('click', e => {
+    const b = e.target.closest('[data-act=remove]');
+    if (!b) return;
+    const it = itemOf(b);
+    up.items = up.items.filter(x => x !== it);
+    refreshQueue();
+  });
+  q.addEventListener('change', e => {
+    const it = itemOf(e.target);
+    if (!it) return;
+    const f = e.target.dataset.f, col = e.target.dataset.col;
+    if (f === 'cat') { it.cat = e.target.value; it.group = guessGroup(it.fileName, it.cat); it.confirm = false; }
+    else if (f === 'group') { it.group = e.target.value; it.confirm = false; }
+    else if (f === 'confirm') it.confirm = e.target.checked;
+    else if (col) it.cols[col] = Number(e.target.value);
+    it.message = '';
+    refreshQueue();
+  });
+  $('upClear').onclick = () => { up.items = []; refreshQueue(); };
+  $('upSave').onclick = saveAll;
   refreshTimeChips();
+  renderQueue();
 }
 
 /* ---------- boot ---------- */

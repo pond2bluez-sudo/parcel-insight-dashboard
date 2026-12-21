@@ -118,37 +118,28 @@
 
     <section class="card uploadbox hidden" id="uploadPanel">
       <div class="panelhead">
-        <div><h2>นำเข้าชุดข้อมูล Excel</h2><p class="sub">ระบบรวมยอดจากคอลัมน์ จำนวน(ชิ้น) ทุกครั้ง และตรวจซ้ำที่เซิร์ฟเวอร์</p></div>
+        <div><h2>นำเข้าชุดข้อมูล Excel</h2><p class="sub">นำเข้าได้หลายไฟล์พร้อมกัน ทุกไฟล์ใช้วันที่และเวลาเดียวกัน ระบบรวมยอดจากคอลัมน์ จำนวน(ชิ้น) และตรวจซ้ำที่เซิร์ฟเวอร์</p></div>
         <span class="lock">ผู้ดูแลเท่านั้น</span>
       </div>
+      <div class="stephead"><span class="stepno">1</span>วันที่และเวลาของชุดข้อมูล</div>
       <div class="formgrid">
-        <div class="field"><label for="upCat">ประเภทงาน</label><select id="upCat"><option value="cod">COD Reminder</option><option value="return">Return Minder</option><option value="movement">Movement Notifications</option></select></div>
-        <div class="field" id="upGroupField"><label for="upGroup">ช่วงวันคงค้าง</label><select id="upGroup"></select></div>
         <div class="field"><label for="upDate">วันที่รายงาน</label><input type="date" id="upDate"></div>
-        <div class="field"><label for="upTime">เวลาของชุดข้อมูล (นาที)</label><input id="upTime" inputmode="numeric" maxlength="5" placeholder="HH:MM เช่น 16:30" autocomplete="off"></div>
+        <div class="field"><label for="upTime">เวลา (24 ชม. ระดับนาที)</label><input id="upTime" inputmode="numeric" maxlength="5" placeholder="HH:MM เช่น 16:30" autocomplete="off"></div>
+        <div class="field span2"><label>&nbsp;</label><div class="formrow tight"><button class="btn ghost small" id="upNow" type="button">ใช้เวลาปัจจุบัน</button><label class="check"><input type="checkbox" id="upNextDay"> หลังเที่ยงคืน (วันถัดไป)</label></div></div>
       </div>
-      <div class="formrow">
-        <label class="check"><input type="checkbox" id="upNextDay"> เวลาหลังเที่ยงคืน (วันถัดไปของวันที่รายงาน)</label>
-        <button class="btn ghost small" id="upNow">ใช้เวลาปัจจุบัน</button>
-        <span class="sub">ใช้เวลาเดียวกับรอบที่มีอยู่:</span><span class="chips" id="upTimeChips"></span>
+      <div class="formrow"><span class="sub">ใช้เวลาเดียวกับรอบที่มีอยู่:</span><span class="chips" id="upTimeChips"></span></div>
+      <div class="stephead"><span class="stepno">2</span>เลือกไฟล์ แล้วตรวจประเภทงานและช่วงวันคงค้างของแต่ละไฟล์</div>
+      <div class="dropzone" id="upDrop" tabindex="0" role="button" aria-label="เลือกไฟล์ Excel">
+        <div class="dropicon">⇪</div>
+        <div><b>ลากไฟล์ Excel มาวางที่นี่</b> หรือคลิกเพื่อเลือก</div>
+        <div class="sub">.xlsx .xls .csv · เลือกได้หลายไฟล์ · ระบบเดาประเภทงานและช่วงวันจากชื่อไฟล์/คอลัมน์ (ตรวจและแก้ได้)</div>
+        <input type="file" id="upFile" accept=".xlsx,.xls,.csv" multiple hidden>
       </div>
-      <div class="formrow">
-        <button class="btn" id="upChoose">เลือกไฟล์ Excel</button>
-        <input type="file" id="upFile" accept=".xlsx,.xls,.csv" hidden>
-        <span class="sub" id="upFileName">ยังไม่ได้เลือกไฟล์</span>
-      </div>
-      <div class="mapping hidden" id="upMapping">
-        <div class="formgrid">
-          <div class="field"><label for="mapCode">รหัสที่ทำการ</label><select id="mapCode"></select></div>
-          <div class="field"><label for="mapName">ชื่อที่ทำการ</label><select id="mapName"></select></div>
-          <div class="field"><label for="mapQty">จำนวน(ชิ้น)</label><select id="mapQty"></select></div>
-          <div class="field"><label for="mapAmount">จำนวนเงินค้างส่ง(บาท)</label><select id="mapAmount"></select></div>
-        </div>
-      </div>
-      <div id="upPreview" class="preview hidden"></div>
-      <div id="upMatch" class="match hidden"></div>
+      <div class="queue hidden" id="upQueue"></div>
+      <div class="stephead"><span class="stepno">3</span>บันทึก</div>
       <div class="formrow">
         <button class="btn primary" id="upSave" disabled>บันทึกชุดข้อมูล</button>
+        <button class="btn ghost hidden" id="upClear" type="button">ล้างรายการ</button>
         <span class="sub" id="upMsg"></span>
       </div>
     </section>

@@ -98,7 +98,7 @@ async function isAdmin(request, env) {
   try { const p = JSON.parse(new TextDecoder().decode(decBytes(parts[0]))); return p.u === env.ADMIN_USERNAME && Number(p.exp) > Date.now(); } catch { return false; }
 }
 async function login(request, env) {
-  if (!env.ADMIN_USERNAME || !env.ADMIN_PASSWORD || !env.SESSION_SECRET) return json({ error: 'ระบบผู้ดูแลยังตั้งค่าไม่ครบ' }, 503);
+  if (!env.ADMIN_USERNAME || !env.ADMIN_PASSWORD || !env.SESSION_SECRET) return json({ error: 'ระบบผู้ดูแลยังตั้งค่าไม่ครบ: ต้องตั้ง Secrets ' + ['ADMIN_USERNAME', 'ADMIN_PASSWORD', 'SESSION_SECRET'].filter(k => !env[k]).join(', ') + ' ใน Cloudflare (Workers → parcel-insight-secure → Settings → Variables and Secrets)' }, 503);
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
   const ipKey = encBytes(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ip))));
   const now = Date.now(), windowStart = now - 15 * 60 * 1000;
