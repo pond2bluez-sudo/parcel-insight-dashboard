@@ -401,3 +401,35 @@ export function mergeOffices(groups) {
   }
   return [...m.values()];
 }
+// Per-office overview for the dashboard: COD pieces + money, Return pieces (+ critical 8-15 days), Movement pieces.
+// Each category uses its own latest data time (at or before `at`); values from different times are never added
+// within one category, and categories are shown side by side rather than summed into one backlog figure.
+export function officeOverview(uploads, at = '') {
+  const cod = groupSnapshot(uploads, 'cod', at);
+  const ret = groupSnapshot(uploads, 'return', at);
+  const movList = (uploads || []).filter(u => u.category === 'movement' && (!at || u.dataAt <= at));
+  const movAt = movList.length ? movList.map(u => u.dataAt).sort().pop() : '';
+  const movUps = movList.filter(u => u.dataAt === movAt && u.totalQty != null);
+  const m = new Map();
+  const row = (o) => {
+    const r = m.get(o.code) || { code: o.code, name: o.name || '', codQty: 0, codAmount: null, retQty: 0, retCrit: 0, movQty: 0 };
+    if (!r.name && o.name) r.name = o.name;
+    m.set(o.code, r);
+    return r;
+  };
+  for (const o of cod ? mergeOffices(cod.groups) : []) { const r = row(o); r.codQty += o.qty; if (o.amount != null) r.codAmount = Math.round(((r.codAmount || 0) + o.amount) * 100) / 100; }
+  if (ret) for (const g of ret.groups) {
+    if (g.missing || g.invalid) continue;
+    for (const o of g.offices) { const r = row(o); r.retQty += o.qty; if (g.group === '8-14' || g.group === '15') r.retCrit += o.qty; }
+  }
+  for (const u of movUps) for (const o of u.offices || []) row(o).movQty += o.qty;
+  const rows = [...m.values()].map(r => ({ ...r, total: r.codQty + r.retQty + r.movQty }))
+    .sort((a, b) => b.total - a.total || (b.codAmount || 0) - (a.codAmount || 0) || a.code.localeCompare(b.code));
+  const crit = ret ? ret.groups.filter(g => (g.group === '8-14' || g.group === '15') && !g.missing && !g.invalid).reduce((s, g) => s + g.qty, 0) : 0;
+  return {
+    rows,
+    cod: cod && { dataAt: cod.dataAt, qty: cod.totalQty, amount: cod.totalAmount, complete: cod.complete },
+    ret: ret && { dataAt: ret.dataAt, qty: ret.totalQty, crit, complete: ret.complete },
+    mov: movAt ? { dataAt: movAt, qty: movUps.reduce((s, u) => s + u.totalQty, 0) } : null
+  };
+}

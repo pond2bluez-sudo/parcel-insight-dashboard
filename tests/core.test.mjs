@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildPoints, trendRows, daySummary, comparePoints, summarize, extractRecords, parseQuantity, thaiDate, bangkokNow,
-  officeComparison, scopeUploads, normalizeGroup, minutesFrom, timeLabel, groupSnapshot, mergeOffices
+  officeComparison, scopeUploads, normalizeGroup, minutesFrom, timeLabel, groupSnapshot, mergeOffices, officeOverview
 } from '../public/js/core.mjs';
 
 const D = '2026-12-21';
@@ -223,4 +223,24 @@ test('groupSnapshot: latest time per category, groups at that time only, money k
   const bad = groupSnapshot([up('10:00', null, { group: '5' }), up('10:00', 7)], 'return');
   assert.deepEqual(bad.invalid, ['5']);
   assert.equal(bad.totalQty, 7);
+});
+test('officeOverview: COD pieces+money and Return pieces per office, each at its own latest time', () => {
+  const o = (code, qty, amount) => ({ code, name: 'N' + code, qty, amount: amount ?? null });
+  const list = [
+    up('09:00', 5, { category: 'cod', group: '1', totalAmount: 50, offices: [o('A', 5, 50)] }),
+    up('16:30', 3, { category: 'cod', group: '1', totalAmount: 30.5, offices: [o('A', 2, 20.25), o('B', 1, 10.25)] }),
+    up('16:30', 4, { category: 'cod', group: '2-4', totalAmount: 40, offices: [o('A', 4, 40)] }),
+    up('16:00', 10, { group: '1-4', offices: [o('A', 6), o('C', 4)] }),
+    up('16:00', 2, { group: '15', offices: [o('C', 2)] }),
+    up('15:00', 7, { category: 'movement', group: '', offices: [o('B', 7)] })
+  ];
+  const v = officeOverview(list);
+  assert.equal(v.cod.qty, 7); assert.equal(v.cod.amount, 70.5); assert.equal(v.cod.dataAt, `${D}T16:30`);
+  assert.equal(v.ret.qty, 12); assert.equal(v.ret.crit, 2);
+  assert.equal(v.mov.qty, 7);
+  const A = v.rows.find(r => r.code === 'A'), C = v.rows.find(r => r.code === 'C');
+  assert.deepEqual([A.codQty, A.codAmount, A.retQty, A.retCrit, A.total], [6, 60.25, 6, 0, 12]);
+  assert.deepEqual([C.codQty, C.codAmount, C.retQty, C.retCrit], [0, null, 6, 2]);
+  assert.equal(v.rows[0].code, 'A');
+  assert.equal(officeOverview(list, `${D}T10:00`).cod.qty, 5);
 });

@@ -33,6 +33,7 @@
   </aside>
 
   <main class="main">
+    <div class="printhead" id="printHead"></div>
     <header class="topbar">
       <div class="heading">
         <div class="eyebrow" id="eyebrow">ภาพรวมทั้งหมด</div>
@@ -46,6 +47,7 @@
           <button class="iconbtn" id="nextDay" title="วันถัดไป" aria-label="วันถัดไป">›</button>
           <button class="btn ghost" id="todayBtn">วันนี้</button>
         </div>
+        <button class="btn ghost" id="printBtn" title="พิมพ์ หรือบันทึกเป็น PDF">⎙ <span class="hide-sm">พิมพ์ / PDF</span></button>
         <button class="btn ghost" id="reloadBtn" title="โหลดข้อมูลใหม่">↻ <span class="hide-sm">โหลดใหม่</span></button>
         <button class="btn primary" id="adminBtn">เข้าสู่ระบบผู้ดูแล</button>
       </div>
@@ -75,8 +77,13 @@
       <div class="status" id="statusLine" role="status">กำลังโหลดข้อมูล…</div>
     </section>
 
-    <section class="kpis" id="kpis" aria-label="ตัวชี้วัดหลัก"></section>
-    <div class="kpinote" id="kpiNote"></div>
+    <section class="card execcard hidden" id="execCard" aria-label="สรุปสำหรับผู้บริหาร">
+      <div class="exechead">
+        <div><div class="execeyebrow">สรุปสำหรับผู้บริหาร · Executive Summary</div><h2 id="execTitle">—</h2></div>
+        <span class="execstatus none" id="execStatus">—</span>
+      </div>
+      <div class="execgrid" id="execGrid"></div>
+    </section>
 
     <section class="bdgrid" id="breakdown" aria-label="สรุปตามช่วงวันคงค้าง">
       <article class="card bdcard cod" id="codCard"></article>
@@ -91,6 +98,9 @@
       </article>
     </section>
 
+    <section class="kpis" id="kpis" aria-label="ตัวชี้วัดหลัก"></section>
+    <div class="kpinote" id="kpiNote"></div>
+
     <section class="card hidden" id="codTopCard">
       <div class="tablehead">
         <div><h2 id="codTopTitle"></h2><p class="sub" id="codTopSub"></p></div>
@@ -99,6 +109,7 @@
       <div class="topgroups"><span class="sub">ช่วงวันคงค้าง:</span><div class="chips" id="codTopGroups"></div></div>
       <div class="scroll tall"><table class="table toptable" id="codTopTable"></table></div>
     </section>
+
 
     <section class="grid2">
       <article class="card panel chartpanel">
@@ -125,9 +136,10 @@
 
     <section class="card">
       <div class="tablehead">
-        <div><h2>ที่ทำการคงค้าง</h2><p class="sub" id="officeSub">—</p></div>
+        <div><h2 id="officeTitle">ที่ทำการคงค้าง</h2><p class="sub" id="officeSub">—</p></div>
         <div class="tools"><input class="search" id="officeSearch" placeholder="ค้นหารหัสหรือชื่อที่ทำการ…" aria-label="ค้นหาที่ทำการ"><button class="btn ghost" id="officeCsv">CSV</button></div>
       </div>
+      <div class="osum hidden" id="officeSummary"></div>
       <div class="scroll tall"><table class="table" id="officeTable"></table></div>
     </section>
 
@@ -137,6 +149,7 @@
         <div class="tools"><input class="search" id="setSearch" placeholder="ค้นหาชุดข้อมูล…" aria-label="ค้นหาชุดข้อมูล"></div>
       </div>
       <div class="scroll"><table class="table" id="setTable"></table></div>
+      <div class="pager" id="setPager"></div>
     </section>
 
     <section class="card uploadbox hidden" id="uploadPanel">
