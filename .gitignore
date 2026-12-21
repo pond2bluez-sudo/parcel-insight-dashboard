@@ -1,0 +1,10 @@
+﻿# Local data and dependencies
+node_modules/
+.wrangler/
+dev/.data/
+.dev.vars
+# Never commit report files or real report data (public repository)
+*.xlsx
+*.xls
+*.csv
+*.sqlite

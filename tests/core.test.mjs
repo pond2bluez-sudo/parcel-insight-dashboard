@@ -1,0 +1,198 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildPoints, trendRows, daySummary, comparePoints, summarize, extractRecords, parseQuantity, thaiDate, bangkokNow,
+  officeComparison, scopeUploads, normalizeGroup, minutesFrom, timeLabel
+} from '../public/js/core.mjs';
+
+const D = '2026-12-21';
+const up = (time, qty, extra = {}) => ({ id: time, source: 'upload', category: 'return', group: '1-4', reportDate: D, dataAt: `${D}T${time}`, totalQty: qty, totalAmount: null, offices: [], ...extra });
+const sample = [up('16:30', 4500), up('09:00', 10000), up('13:00', 7500), up('10:00', 9000), up('15:00', 6000)]; // out of order on purpose
+
+test('spec example: points sorted by real time, minute precision kept', () => {
+  const pts = buildPoints(sample, D);
+  assert.deepEqual(pts.map(p => p.label), ['09:00', '10:00', '13:00', '15:00', '16:30']);
+  assert.deepEqual(pts.map(p => p.minute), [540, 600, 780, 900, 990]);
+});
+
+test('spec example: mode A (previous) diffs, % and rate', () => {
+  const rows = trendRows(buildPoints(sample, D), 'previous');
+  assert.equal(rows[0].cmp, null);
+  const exp = [[1000, 10], [1500, 16.67], [1500, 20], [1500, 25]];
+  rows.slice(1).forEach((r, i) => {
+    assert.equal(r.cmp.comparable, true);
+    assert.equal(-r.cmp.diff, exp[i][0]);
+    assert.equal(r.cmp.pctDecrease.toFixed(2), exp[i][1].toFixed(2));
+    assert.equal(r.cmp.trend, 'down');
+  });
+  const last = rows[4].cmp;
+  assert.equal(last.minutes, 90);
+  assert.equal(last.ratePerHour, 1000);
+  assert.equal(rows[4].base.label, '15:00');
+  assert.equal(last.pctChange.toFixed(2), '-25.00');
+});
+
+test('spec example: day summary 10,000 → 4,500 = −5,500 (55.00%)', () => {
+  const s = daySummary(buildPoints(sample, D));
+  assert.equal(s.first.qty, 10000);
+  assert.equal(s.last.qty, 4500);
+  assert.equal(s.cmp.diff, -5500);
+  assert.equal(s.cmp.pctDecrease.toFixed(2), '55.00');
+  assert.equal(s.uploadsCount, 5);
+  assert.equal(s.latest.label, '16:30');
+  assert.equal(s.cmp.minutes, 450);
+});
+
+test('mode B (first of day) and mode C (custom time)', () => {
+  const pts = buildPoints(sample, D);
+  const b = trendRows(pts, 'first');
+  assert.equal(b[0].isBase, true);
+  assert.equal(b[4].cmp.diff, -5500);
+  assert.equal(b[2].base.label, '09:00');
+  const c = trendRows(pts, 'custom', `${D}T13:00`);
+  assert.equal(c[2].cmp, null);
+  assert.equal(c[2].isBase, true);
+  assert.equal(c[4].cmp.diff, -3000);
+  assert.equal(c[4].cmp.pctDecrease.toFixed(2), '40.00');
+  assert.equal(c[0].cmp.diff, 2500); // 09:00 vs 13:00 = increase
+  assert.equal(c[0].cmp.trend, 'up');
+  assert.equal(c[0].cmp.minutes, -240);
+});
+
+test('16:45 and several uploads inside one hour stay separate', () => {
+  const pts = buildPoints([up('16:30', 4500), up('16:45', 4300), up('16:05', 4700)], D);
+  assert.deepEqual(pts.map(p => p.label), ['16:05', '16:30', '16:45']);
+  const r = trendRows(pts, 'previous');
+  assert.equal(r[2].cmp.minutes, 15);
+  assert.equal(r[2].cmp.ratePerHour, 800);
+});
+
+test('no data and a single upload', () => {
+  const none = daySummary(buildPoints([], D));
+  assert.equal(none.first, null);
+  assert.match(none.note, /ยังไม่มีข้อมูล/);
+  const one = daySummary(buildPoints([up('09:00', 10)], D));
+  assert.equal(one.first.qty, 10);
+  assert.equal(one.cmp, null);
+  assert.match(one.note, /เพียงช่วงเดียว/);
+});
+
+test('zero base: show diff, no percentage; zero quantity is valid', () => {
+  const pts = buildPoints([up('09:00', 0), up('10:00', 5), up('11:00', 0)], D);
+  const r = trendRows(pts, 'previous');
+  assert.equal(r[1].cmp.diff, 5);
+  assert.equal(r[1].cmp.pctChange, null);
+  assert.match(r[1].cmp.reason, /ศูนย์/);
+  assert.equal(r[2].cmp.diff, -5);
+  assert.equal(r[2].cmp.pctDecrease, 100);
+});
+
+test('flat trend', () => {
+  const c = comparePoints(...buildPoints([up('09:00', 7), up('09:30', 7)], D).reverse());
+  assert.equal(c.trend, 'flat');
+  assert.equal(c.pctChange, 0);
+});
+
+test('cross-day upload (after midnight) is ordered after the evening', () => {
+  const pts = buildPoints([up('23:30', 100), { ...up('00:15', 80), dataAt: '2026-12-22T00:15' }], D);
+  assert.deepEqual(pts.map(p => p.label), ['23:30', '00:15 (+1 วัน)']);
+  assert.equal(minutesFrom(D, '2026-12-22T00:15'), 1455);
+  assert.equal(trendRows(pts, 'previous')[1].cmp.minutes, 45);
+  assert.equal(timeLabel('2026-12-22T00:15', D), '00:15 (+1 วัน)');
+});
+
+test('categories missing at one time → not comparable, with reason', () => {
+  const list = [
+    { ...up('09:00', 100), category: 'cod', group: '1' }, { ...up('09:00', 200) },
+    { ...up('10:00', 150) }
+  ];
+  const pts = buildPoints(scopeUploads(list, { category: 'all' }), D);
+  assert.equal(pts[0].complete, true);
+  assert.equal(pts[1].complete, false);
+  const c = comparePoints(pts[1], pts[0]);
+  assert.equal(c.comparable, false);
+  assert.match(c.reason, /หมวดข้อมูลของสองช่วงไม่ครบเท่ากัน/);
+  assert.equal(c.diff, null);
+  const s = daySummary(pts);
+  assert.equal(s.cmp, null);
+  assert.match(s.note, /ข้าม 1 ช่วง/);
+});
+
+test('aging groups differ between two times → not comparable', () => {
+  const pts = buildPoints([up('09:00', 100), { ...up('10:00', 90), group: '5' }], D);
+  const c = comparePoints(pts[1], pts[0]);
+  assert.equal(c.comparable, false);
+  assert.match(c.reason, /ช่วงวันคงค้างของสองช่วงไม่ตรงกัน/);
+});
+
+test('invalid quantity at a point blocks comparison', () => {
+  const pts = buildPoints([up('09:00', 100), { ...up('10:00', null), issueSummary: 'ค่าว่าง' }], D);
+  assert.equal(pts[1].qty, null);
+  const c = comparePoints(pts[1], pts[0]);
+  assert.equal(c.comparable, false);
+  assert.match(c.reason, /จำนวนชิ้นไม่ถูกต้อง/);
+});
+
+test('never sums different times into a whole-day total', () => {
+  const s = daySummary(buildPoints(sample, D));
+  assert.notEqual(s.last.qty, 10000 + 9000 + 7500 + 6000 + 4500);
+  assert.equal(s.last.qty, 4500);
+});
+
+test('quantity parsing: blank, negative, text, decimals, commas', () => {
+  assert.deepEqual(parseQuantity(null), { ok: false, reason: 'ค่าว่าง' });
+  assert.deepEqual(parseQuantity('  '), { ok: false, reason: 'ค่าว่าง' });
+  assert.equal(parseQuantity(-3).reason, 'ค่าติดลบ');
+  assert.equal(parseQuantity('abc').reason, 'ไม่ใช่ตัวเลข');
+  assert.equal(parseQuantity(2.5).reason, 'ไม่ใช่จำนวนเต็ม');
+  assert.equal(parseQuantity('2,468').value, 2468);
+  assert.equal(parseQuantity(0).value, 0);
+});
+
+test('summarize sums จำนวน(ชิ้น), not rows; duplicate offices merged; invalid → no total', () => {
+  const matrix = [
+    ['ลำดับ', 'รหัสที่ทำการปลายทาง', 'ที่ทำการปลายทาง', 'จำนวน(ชิ้น)', 'จำนวนเงินค้างส่ง(บาท)'],
+    [1, '01000', 'A', 16, 800.5], [2, '09999', 'B', 6, 300.25], [3, '01000', 'A', 2, 10], [null, null, 'รวม', 24, 1110.75]
+  ];
+  const ex = extractRecords(matrix);
+  assert.equal(ex.records.length, 3);
+  assert.equal(ex.skipped.length, 1);
+  const s = summarize(ex.records, { category: 'cod', hasAmount: true });
+  assert.equal(s.totalQty, 24);
+  assert.equal(s.totalAmount, 1110.75);
+  assert.equal(s.offices.length, 2);
+  assert.equal(s.offices[0].code, '01000'); // leading zero kept
+  assert.equal(s.offices[0].qty, 18);
+  assert.deepEqual(s.duplicates, ['01000']);
+  const bad = summarize([{ line: 2, code: '1', qty: '' }, { line: 3, code: '2', qty: -1 }, { line: 4, code: '3', qty: 'x' }, { line: 5, code: '4', qty: 4 }], { category: 'return' });
+  assert.equal(bad.valid, false);
+  assert.equal(bad.totalQty, null);
+  assert.deepEqual(bad.issues.map(i => i.reason), ['ค่าว่าง', 'ค่าติดลบ', 'ไม่ใช่ตัวเลข']);
+  assert.equal(summarize([{ code: '1', qty: 9 }], { category: 'return', mode: 'rowcount' }).valid, false);
+  const mv = summarize([{ code: '1' }, { code: '1' }, { code: '2' }], { category: 'movement', mode: 'rowcount' });
+  assert.equal(mv.totalQty, 3);
+});
+
+test('office comparison: changes, new offices, and offices not found (not zero)', () => {
+  const o = (code, qty) => ({ code, name: code, qty, amount: null });
+  const a = up('09:00', 30, { offices: [o('A', 20), o('B', 10)] });
+  const b = up('10:00', 25, { offices: [o('A', 15), o('C', 10)] });
+  const [p0, p1] = buildPoints([a, b], D);
+  const r = officeComparison(p1, p0, comparePoints(p1, p0));
+  assert.equal(r.rows[0].code, 'A');
+  assert.equal(r.rows[0].diff, -5);
+  assert.equal(r.rows[0].pct, -25);
+  assert.equal(r.rows.find(x => x.code === 'C').status, 'new');
+  assert.equal(r.gone.length, 1);
+  assert.equal(r.gone[0].status, 'gone');
+  assert.equal(r.gone[0].qty, 10); // keeps base qty, never shown as 0
+});
+
+test('Thai date, Bangkok clock and legacy group names', () => {
+  assert.equal(thaiDate('2026-12-21'), '21 ธันวาคม 2569');
+  assert.deepEqual(bangkokNow(new Date('2026-12-21T09:30:00Z')), { date: '2026-12-21', time: '16:30', dateTime: '2026-12-21T16:30' });
+  assert.equal(bangkokNow(new Date('2026-12-21T17:10:00Z')).date, '2026-12-22');
+  assert.equal(normalizeGroup('cod', 'คงค้าง 2-4 วัน'), '2-4');
+  assert.equal(normalizeGroup('return', 'คงค้าง 8-14 วัน'), '8-14');
+  assert.equal(normalizeGroup('return', 'อื่นๆ'), '');
+});

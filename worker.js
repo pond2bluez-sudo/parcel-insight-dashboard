@@ -1,37 +1,71 @@
+import {
+  CATEGORIES, MAX_ROWS, isDate, isDateTime, validGroup, normalizeGroup, summarize, detectColumns, addDays
+} from './public/js/core.mjs';
+
+// Tables are created on demand (Workers Builds deploys code only and does not run D1 migrations).
+// The legacy `snapshots` / `snapshot_chunks` tables are never modified; their rows are read as hourly history.
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT NOT NULL, snapshot_date TEXT NOT NULL, hour INTEGER NOT NULL, headers_json TEXT NOT NULL, office_field TEXT NOT NULL DEFAULT '', status_field TEXT NOT NULL DEFAULT '', date_field TEXT NOT NULL DEFAULT '', row_count INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL, UNIQUE(category, snapshot_date, hour))`,
+  `CREATE TABLE IF NOT EXISTS snapshot_chunks (snapshot_id INTEGER NOT NULL, chunk_index INTEGER NOT NULL, rows_json TEXT NOT NULL, PRIMARY KEY(snapshot_id, chunk_index))`,
+  `CREATE TABLE IF NOT EXISTS auth_attempts (ip_key TEXT PRIMARY KEY, window_start INTEGER NOT NULL, failed_count INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE TABLE IF NOT EXISTS report_uploads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    category TEXT NOT NULL CHECK(category IN ('cod','return','movement')),
+    aging_group TEXT NOT NULL DEFAULT '',
+    report_date TEXT NOT NULL,
+    data_at TEXT NOT NULL,
+    uploaded_at TEXT NOT NULL,
+    file_name TEXT NOT NULL DEFAULT '',
+    count_mode TEXT NOT NULL DEFAULT 'quantity',
+    total_qty INTEGER,
+    total_amount REAL,
+    row_count INTEGER NOT NULL DEFAULT 0,
+    office_count INTEGER NOT NULL DEFAULT 0,
+    warnings_json TEXT NOT NULL DEFAULT '[]',
+    offices_json TEXT NOT NULL DEFAULT '[]',
+    updated_by TEXT NOT NULL DEFAULT '',
+    UNIQUE(category, aging_group, report_date, data_at)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_report_uploads_date ON report_uploads(report_date, data_at)`
+];
+let schemaReady = null;
+function ensureSchema(env) {
+  if (!schemaReady) schemaReady = env.DB.batch(SCHEMA.map(s => env.DB.prepare(s))).catch(e => { schemaReady = null; throw e; });
+  return schemaReady;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
       if (url.pathname.startsWith('/api/')) {
-        let response;
-        if (url.pathname === '/api/session' && request.method === 'GET') {
-          response = json({ admin: await isAdmin(request, env) });
-        } else if (url.pathname === '/api/login' && request.method === 'POST') {
-          response = await login(request, env);
-        } else if (url.pathname === '/api/logout' && request.method === 'POST') {
-          response = new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': '__Host-parcel_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict' } });
-        } else if (url.pathname === '/api/snapshots' && request.method === 'GET') {
-          const date = url.searchParams.get('date');
-          if (!validDate(date)) return json({ error: 'วันที่ไม่ถูกต้อง' }, 400);
-          const rows = await env.DB.prepare('SELECT category, snapshot_date AS date, hour, row_count AS rowCount, updated_at AS updatedAt FROM snapshots WHERE snapshot_date = ? ORDER BY category, hour').bind(date).all();
-          response = json(rows.results);
-        } else if (url.pathname === '/api/snapshot' && request.method === 'GET') {
-          response = await readSnapshot(url, env);
-        } else if (url.pathname === '/api/upload' && request.method === 'POST') {
-          if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
-          response = await saveSnapshot(request, env);
-        } else {
-          response = json({ error: 'ไม่พบ API' }, 404);
-        }
-        return secure(response);
+        await ensureSchema(env);
+        return secure(await route(request, env, url));
       }
-      const asset = await env.ASSETS.fetch(request);
-      return secure(asset);
+      return secure(await env.ASSETS.fetch(request));
     } catch (error) {
       return secure(json({ error: 'ระบบประมวลผลคำขอไม่สำเร็จ' }, 500));
     }
   }
 };
+
+async function route(request, env, url) {
+  const p = url.pathname, m = request.method;
+  if (p === '/api/session' && m === 'GET') return json({ admin: await isAdmin(request, env) });
+  if (p === '/api/login' && m === 'POST') return login(request, env);
+  if (p === '/api/logout' && m === 'POST') return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': '__Host-parcel_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict' } });
+  if (p === '/api/day' && m === 'GET') return readDay(url, env);
+  if (p === '/api/dates' && m === 'GET') return readDates(env);
+  if (p === '/api/upload' && m === 'POST') {
+    if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
+    return saveUpload(request, env);
+  }
+  if (p === '/api/delete' && m === 'POST') {
+    if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
+    return deleteUpload(request, env);
+  }
+  return json({ error: 'ไม่พบ API' }, 404);
+}
 
 function json(value, status = 200) {
   return new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -45,8 +79,8 @@ function secure(response) {
   h.set('Cache-Control', 'no-store');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers: h });
 }
-function validDate(value) { return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)); }
-function validCategory(value) { return ['return', 'movement', 'cod'].includes(value); }
+
+/* ---------- auth (unchanged behaviour) ---------- */
 function encBytes(bytes) { let s = ''; for (const b of bytes) s += String.fromCharCode(b); return btoa(s).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, ''); }
 function decBytes(text) { const s = text.replaceAll('-', '+').replaceAll('_', '/'); const raw = atob(s + '='.repeat((4 - s.length % 4) % 4)); return Uint8Array.from(raw, c => c.charCodeAt(0)); }
 async function sign(data, secret) {
@@ -81,58 +115,118 @@ async function login(request, env) {
   const token = await sessionToken(env.ADMIN_USERNAME, env);
   return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Set-Cookie': `__Host-parcel_session=${token}; Path=/; Max-Age=43200; HttpOnly; Secure; SameSite=Strict` } });
 }
-async function readSnapshot(url, env) {
+
+/* ---------- reading ---------- */
+function uploadFromRow(r) {
+  const warnings = JSON.parse(r.warnings_json || '[]');
+  return {
+    id: r.id, source: 'upload', category: r.category, group: r.aging_group, reportDate: r.report_date, dataAt: r.data_at,
+    uploadedAt: r.uploaded_at, fileName: r.file_name, countMode: r.count_mode,
+    totalQty: r.total_qty, totalAmount: r.total_amount, rowCount: r.row_count, officeCount: r.office_count,
+    warnings, offices: JSON.parse(r.offices_json || '[]'), updatedBy: r.updated_by
+  };
+}
+
+async function readDay(url, env) {
   const date = url.searchParams.get('date');
-  const hour = Number(url.searchParams.get('hour'));
-  const category = url.searchParams.get('category');
-  if (!validDate(date) || !Number.isInteger(hour) || hour < 0 || hour > 23 || !(category === 'all' || validCategory(category))) return json({ error: 'ตัวกรองไม่ถูกต้อง' }, 400);
-  const sql = category === 'all'
-    ? 'SELECT id, category, snapshot_date AS date, hour, headers_json AS headersJson, office_field AS officeField, status_field AS statusField, date_field AS dateField, row_count AS rowCount FROM snapshots WHERE snapshot_date = ? AND hour = ? ORDER BY category'
-    : 'SELECT id, category, snapshot_date AS date, hour, headers_json AS headersJson, office_field AS officeField, status_field AS statusField, date_field AS dateField, row_count AS rowCount FROM snapshots WHERE snapshot_date = ? AND hour = ? AND category = ? ORDER BY category';
-  const found = category === 'all' ? await env.DB.prepare(sql).bind(date, hour).all() : await env.DB.prepare(sql).bind(date, hour, category).all();
-  if (!found.results.length) return json({ rows: [], headers: [], rowCount: 0 });
-  const headers = [...new Set(found.results.flatMap(x => JSON.parse(x.headersJson)))];
-  if (category === 'all') headers.unshift('หมวดรายงาน');
-  const allRows = [];
-  for (const s of found.results) {
-    const chunks = await env.DB.prepare('SELECT rows_json AS rowsJson FROM snapshot_chunks WHERE snapshot_id = ? ORDER BY chunk_index').bind(s.id).all();
-    for (const c of chunks.results) {
-      const rows = JSON.parse(c.rowsJson);
-      if (category === 'all') {
-        const name = { return: 'Return Minder', movement: 'Movement Notifications', cod: 'COD Reminder' }[s.category];
-        allRows.push(...rows.map(row => ({ ...row, 'หมวดรายงาน': name })));
-      } else allRows.push(...rows);
+  if (!isDate(date)) return json({ error: 'วันที่ไม่ถูกต้อง' }, 400);
+  const rows = await env.DB.prepare('SELECT * FROM report_uploads WHERE report_date = ? ORDER BY data_at, category, aging_group').bind(date).all();
+  const uploads = rows.results.map(uploadFromRow);
+  const legacy = await readLegacy(date, env);
+  return json({ date, uploads: [...uploads, ...legacy] });
+}
+
+async function readDates(env) {
+  const rows = await env.DB.prepare(`SELECT report_date AS date, COUNT(*) AS n FROM report_uploads GROUP BY report_date
+    UNION ALL SELECT snapshot_date AS date, COUNT(*) AS n FROM snapshots GROUP BY snapshot_date ORDER BY date DESC LIMIT 120`).all();
+  const by = new Map();
+  for (const r of rows.results) by.set(r.date, (by.get(r.date) || 0) + r.n);
+  return json({ dates: [...by].map(([date, n]) => ({ date, sets: n })) });
+}
+
+// Legacy hourly snapshots → one read-only set per category / aging group, time HH:00, flagged as legacy.
+async function readLegacy(date, env) {
+  const snaps = await env.DB.prepare('SELECT id, category, hour, headers_json, office_field, updated_at FROM snapshots WHERE snapshot_date = ? ORDER BY hour, category').bind(date).all();
+  const out = [];
+  for (const s of snaps.results) {
+    if (!CATEGORIES[s.category]) continue;
+    const chunks = await env.DB.prepare('SELECT rows_json FROM snapshot_chunks WHERE snapshot_id = ? ORDER BY chunk_index').bind(s.id).all();
+    const rows = chunks.results.flatMap(c => JSON.parse(c.rows_json));
+    const headers = JSON.parse(s.headers_json || '[]');
+    const cols = detectColumns(headers);
+    const codeKey = cols.code >= 0 ? headers[cols.code] : (s.office_field || '');
+    const nameKey = cols.name >= 0 ? headers[cols.name] : '';
+    const qtyKey = cols.qty >= 0 ? headers[cols.qty] : '';
+    const amountKey = cols.amount >= 0 ? headers[cols.amount] : '';
+    const byGroup = new Map();
+    for (const r of rows) {
+      const g = normalizeGroup(s.category, r['ช่วงวันคงค้าง']);
+      if (!byGroup.has(g)) byGroup.set(g, []);
+      byGroup.get(g).push(r);
+    }
+    for (const [group, list] of byGroup) {
+      const records = list.map((r, i) => ({ line: i + 2, code: String(r[codeKey] ?? '').trim(), name: String(r[nameKey] ?? '').trim(), qty: qtyKey ? r[qtyKey] : undefined, amount: amountKey ? r[amountKey] : undefined }));
+      const mode = qtyKey ? 'quantity' : (CATEGORIES[s.category].requireQty ? 'quantity' : 'rowcount');
+      const sum = qtyKey || mode === 'rowcount'
+        ? summarize(records, { category: s.category, mode, hasAmount: !!amountKey })
+        : { valid: false, totalQty: null, totalAmount: null, rowCount: records.length, offices: [], issues: [{ reason: 'ข้อมูลเดิมไม่มีคอลัมน์ จำนวน(ชิ้น)' }], warnings: [] };
+      const hh = String(s.hour).padStart(2, '0');
+      out.push({
+        id: `legacy-${s.id}-${group || 'all'}`, source: 'legacy', category: s.category, group, reportDate: date, dataAt: `${date}T${hh}:00`,
+        uploadedAt: s.updated_at, fileName: 'ข้อมูลเดิม (บันทึกระดับชั่วโมง)', countMode: mode,
+        totalQty: sum.totalQty, totalAmount: sum.totalAmount, rowCount: sum.rowCount, officeCount: sum.offices.length,
+        warnings: [{ reason: 'ข้อมูลเดิมบันทึกเฉพาะชั่วโมง ไม่มีนาทีจริง' }, ...sum.warnings],
+        issueSummary: sum.valid ? '' : [...new Set(sum.issues.map(i => i.reason))].join(', '),
+        offices: sum.offices
+      });
     }
   }
-  return json({ category: category === 'all' ? 'all' : found.results[0].category, date, hour, headers, rows: allRows, rowCount: allRows.length, officeField: found.results[0].officeField, statusField: found.results[0].statusField });
+  return out;
 }
-async function saveSnapshot(request, env) {
-  const length = Number(request.headers.get('Content-Length') || 0);
-  if (length > 5 * 1024 * 1024) return json({ error: 'ไฟล์มีข้อมูลเกินขนาดที่กำหนด (5 MB)' }, 413);
+
+/* ---------- writing ---------- */
+async function saveUpload(request, env) {
   const text = await request.text();
-  if (new TextEncoder().encode(text).length > 5 * 1024 * 1024) return json({ error: 'ไฟล์มีข้อมูลเกินขนาดที่กำหนด (5 MB)' }, 413);
+  if (new TextEncoder().encode(text).length > 5 * 1024 * 1024) return json({ error: 'ข้อมูลเกินขนาดที่กำหนด (5 MB)' }, 413);
   let input;
-  try { input = JSON.parse(text); } catch { return json({ error: 'ข้อมูลไฟล์ไม่ถูกต้อง' }, 400); }
-  if (!validCategory(input.category) || !validDate(input.date) || !Number.isInteger(input.hour) || input.hour < 0 || input.hour > 23 || !Array.isArray(input.headers) || !Array.isArray(input.rows)) return json({ error: 'หมวด วันที่ ชั่วโมง หรือข้อมูลแถวไม่ถูกต้อง' }, 400);
-  if (input.headers.length > 100 || input.rows.length > 25000) return json({ error: 'รองรับไม่เกิน 100 คอลัมน์และ 25,000 แถวต่อชุดข้อมูล' }, 413);
-  const headers = input.headers.map(x => String(x).slice(0, 200));
-  const rows = input.rows.map(row => {
-    const out = {};
-    for (const h of headers) { const value = row?.[h]; out[h] = value == null ? '' : String(value).slice(0, 5000); }
-    return out;
-  });
-  const meta = await env.DB.prepare(`INSERT INTO snapshots (category, snapshot_date, hour, headers_json, office_field, status_field, date_field, row_count, updated_at, updated_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?)
-    ON CONFLICT(category, snapshot_date, hour) DO UPDATE SET headers_json=excluded.headers_json, office_field=excluded.office_field, status_field=excluded.status_field, date_field=excluded.date_field, row_count=excluded.row_count, updated_at=datetime('now'), updated_by=excluded.updated_by`).bind(input.category, input.date, input.hour, JSON.stringify(headers), String(input.officeField || ''), String(input.statusField || ''), String(input.dateField || ''), rows.length, env.ADMIN_USERNAME).run();
-  const snapshot = await env.DB.prepare('SELECT id FROM snapshots WHERE category = ? AND snapshot_date = ? AND hour = ?').bind(input.category, input.date, input.hour).first();
-  const statements = [env.DB.prepare('DELETE FROM snapshot_chunks WHERE snapshot_id = ?').bind(snapshot.id)];
-  const chunks = [];
-  for (let i = 0; i < rows.length; i += 50) chunks.push(rows.slice(i, i + 50));
-  for (let i = 0; i < chunks.length; i += 80) {
-    const batch = [...statements.splice(0, statements.length)];
-    for (let j = i; j < Math.min(i + 80, chunks.length); j++) batch.push(env.DB.prepare('INSERT INTO snapshot_chunks (snapshot_id, chunk_index, rows_json) VALUES (?, ?, ?)').bind(snapshot.id, j, JSON.stringify(chunks[j])));
-    await env.DB.batch(batch);
-  }
-  if (chunks.length === 0) await env.DB.prepare('DELETE FROM snapshot_chunks WHERE snapshot_id = ?').bind(snapshot.id).run();
-  return json({ ok: true, rowCount: rows.length });
+  try { input = JSON.parse(text); } catch { return json({ error: 'ข้อมูลไม่ถูกต้อง' }, 400); }
+  const { category, group = '', reportDate, dataAt, replace = false } = input || {};
+  const cat = CATEGORIES[category];
+  if (!cat) return json({ error: 'หมวดรายงานไม่ถูกต้อง' }, 400);
+  if (!validGroup(category, group)) return json({ error: cat.groups.length ? 'กรุณาเลือกช่วงวันคงค้างให้ถูกต้อง' : 'หมวดนี้ไม่มีช่วงวันคงค้าง' }, 400);
+  if (!isDate(reportDate) || !isDateTime(dataAt)) return json({ error: 'วันที่หรือเวลาของชุดข้อมูลไม่ถูกต้อง' }, 400);
+  const dataDate = dataAt.slice(0, 10);
+  if (dataDate !== reportDate && dataDate !== addDays(reportDate, 1)) return json({ error: 'เวลาของชุดข้อมูลต้องอยู่ในวันที่รายงานหรือหลังเที่ยงคืนของวันถัดไป' }, 400);
+  if (!Array.isArray(input.records) || input.records.length > MAX_ROWS) return json({ error: `รองรับไม่เกิน ${MAX_ROWS.toLocaleString('en-US')} แถวต่อชุดข้อมูล` }, 413);
+  const mode = input.countMode === 'rowcount' ? 'rowcount' : 'quantity';
+  const records = input.records.map((r, i) => ({
+    line: Number.isInteger(r?.line) ? r.line : i + 2,
+    code: String(r?.code ?? '').slice(0, 60).trim(),
+    name: String(r?.name ?? '').slice(0, 200).trim(),
+    qty: typeof r?.qty === 'number' || typeof r?.qty === 'string' ? r.qty : null,
+    amount: typeof r?.amount === 'number' || typeof r?.amount === 'string' ? r.amount : null
+  }));
+  // Totals are always recomputed on the server.
+  const sum = summarize(records, { category, mode, hasAmount: !!input.hasAmount });
+  if (!sum.valid) return json({ error: 'ข้อมูลจำนวนชิ้นไม่ถูกต้อง จึงไม่บันทึกยอดรวม', issues: sum.issues.slice(0, 50), issueCount: sum.issues.length }, 422);
+
+  const existing = await env.DB.prepare('SELECT * FROM report_uploads WHERE category = ? AND aging_group = ? AND report_date = ? AND data_at = ?').bind(category, group, reportDate, dataAt).first();
+  if (existing && !replace) return json({ error: 'มีชุดข้อมูลที่ตรงกันอยู่แล้ว', existing: uploadFromRow(existing) }, 409);
+
+  const uploadedAt = new Date().toISOString();
+  const args = [category, group, reportDate, dataAt, uploadedAt, String(input.fileName || '').slice(0, 200), mode, sum.totalQty, sum.totalAmount, sum.rowCount, sum.offices.length, JSON.stringify(sum.warnings.slice(0, 50)), JSON.stringify(sum.offices), env.ADMIN_USERNAME || 'admin'];
+  await env.DB.prepare(`INSERT INTO report_uploads (category, aging_group, report_date, data_at, uploaded_at, file_name, count_mode, total_qty, total_amount, row_count, office_count, warnings_json, offices_json, updated_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(category, aging_group, report_date, data_at) DO UPDATE SET uploaded_at=excluded.uploaded_at, file_name=excluded.file_name, count_mode=excluded.count_mode,
+    total_qty=excluded.total_qty, total_amount=excluded.total_amount, row_count=excluded.row_count, office_count=excluded.office_count,
+    warnings_json=excluded.warnings_json, offices_json=excluded.offices_json, updated_by=excluded.updated_by`).bind(...args).run();
+  return json({ ok: true, replaced: !!existing, totalQty: sum.totalQty, totalAmount: sum.totalAmount, rowCount: sum.rowCount, officeCount: sum.offices.length, uploadedAt, warnings: sum.warnings.slice(0, 50) });
+}
+
+async function deleteUpload(request, env) {
+  let input;
+  try { input = await request.json(); } catch { return json({ error: 'ข้อมูลไม่ถูกต้อง' }, 400); }
+  if (!Number.isInteger(input?.id)) return json({ error: 'รหัสชุดข้อมูลไม่ถูกต้อง' }, 400);
+  const r = await env.DB.prepare('DELETE FROM report_uploads WHERE id = ?').bind(input.id).run();
+  return json({ ok: true, deleted: r.meta?.changes ?? null });
 }

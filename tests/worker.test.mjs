@@ -1,0 +1,123 @@
+// End-to-end API tests: worker.js + SQLite D1 shim (node:sqlite).
+// Real Excel samples are read only when PARCEL_SAMPLE_DIR points at them; they are never stored in the repository.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import worker from '../worker.js';
+import { createD1 } from '../dev/d1-shim.mjs';
+import { extractRecords } from '../public/js/core.mjs';
+
+const env = { DB: createD1(':memory:'), ADMIN_USERNAME: 'tester', ADMIN_PASSWORD: 'local-test-only', SESSION_SECRET: 'x'.repeat(40), ASSETS: { fetch: async () => new Response('asset') } };
+const D = '2026-12-21';
+let cookie = '';
+async function call(path, body, method) {
+  const r = await worker.fetch(new Request('https://t.local/api/' + path, { method: method || (body ? 'POST' : 'GET'), headers: { 'Content-Type': 'application/json', Cookie: cookie, 'CF-Connecting-IP': '127.0.0.1' }, body: body ? JSON.stringify(body) : undefined }), env);
+  const sc = r.headers.get('Set-Cookie');
+  if (sc) cookie = sc.split(';')[0];
+  return { status: r.status, data: await r.json() };
+}
+const rec = (qty, code = 'T9000') => [{ line: 2, code, name: 'ที่ทำการทดสอบ', qty }];
+
+test('upload requires admin', async () => {
+  const r = await call('upload', { category: 'return', group: '1-4', reportDate: D, dataAt: `${D}T09:00`, records: rec(1) });
+  assert.equal(r.status, 401);
+});
+
+test('login', async () => {
+  assert.equal((await call('login', { username: 'tester', password: 'wrong' })).status, 401);
+  assert.equal((await call('login', { username: 'tester', password: 'local-test-only' })).status, 200);
+  assert.equal((await call('session')).data.admin, true);
+});
+
+test('spec day: five uploads at uneven minutes, stored and returned to the minute', async () => {
+  for (const [t, q] of [['16:30', 4500], ['09:00', 10000], ['10:00', 9000], ['15:00', 6000], ['13:00', 7500]]) {
+    const r = await call('upload', { category: 'return', group: '1-4', reportDate: D, dataAt: `${D}T${t}`, fileName: 'synthetic.xlsx', records: rec(q) });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.totalQty, q);
+  }
+  const day = await call('day?date=' + D);
+  assert.deepEqual(day.data.uploads.map(u => u.dataAt.slice(11)), ['09:00', '10:00', '13:00', '15:00', '16:30']);
+  assert.ok(day.data.uploads.every(u => /^\d{4}-\d{2}-\d{2}T/.test(u.uploadedAt)));
+});
+
+test('same key → 409 with the existing set; replace only when confirmed', async () => {
+  const body = { category: 'return', group: '1-4', reportDate: D, dataAt: `${D}T16:30`, records: rec(4400) };
+  const c = await call('upload', body);
+  assert.equal(c.status, 409);
+  assert.equal(c.data.existing.totalQty, 4500);
+  const r = await call('upload', { ...body, replace: true });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.replaced, true);
+  await call('upload', { ...body, records: rec(4500), replace: true });
+});
+
+test('16:45 is kept apart from 16:30; another aging group at the same time is a separate set', async () => {
+  assert.equal((await call('upload', { category: 'return', group: '1-4', reportDate: D, dataAt: `${D}T16:45`, records: rec(4300) })).status, 200);
+  assert.equal((await call('upload', { category: 'return', group: '5', reportDate: D, dataAt: `${D}T16:45`, records: rec(70) })).status, 200);
+  const day = (await call('day?date=' + D)).data.uploads.filter(u => u.dataAt.endsWith('16:45'));
+  assert.deepEqual(day.map(u => [u.group, u.totalQty]).sort(), [['1-4', 4300], ['5', 70]]);
+});
+
+test('server rejects invalid quantities, wrong groups, bad times and row-count totals', async () => {
+  const bad = await call('upload', { category: 'return', group: '1-4', reportDate: D, dataAt: `${D}T17:00`, records: [{ line: 2, code: '1', qty: '' }, { line: 3, code: '2', qty: 'abc' }, { line: 4, code: '3', qty: -2 }] });
+  assert.equal(bad.status, 422);
+  assert.equal(bad.data.issueCount, 3);
+  assert.equal((await call('upload', { category: 'cod', group: '1-4', reportDate: D, dataAt: `${D}T17:00`, records: rec(1) })).status, 400);
+  assert.equal((await call('upload', { category: 'cod', group: '', reportDate: D, dataAt: `${D}T17:00`, records: rec(1) })).status, 400);
+  assert.equal((await call('upload', { category: 'cod', group: '1', reportDate: D, dataAt: `${D}T25:00`, records: rec(1) })).status, 400);
+  assert.equal((await call('upload', { category: 'cod', group: '1', reportDate: D, dataAt: '2026-12-25T09:00', records: rec(1) })).status, 400);
+  assert.equal((await call('upload', { category: 'return', group: '1-4', reportDate: D, dataAt: `${D}T17:00`, countMode: 'rowcount', records: rec(5) })).status, 422);
+  assert.equal((await call('upload', { category: 'movement', group: '', reportDate: D, dataAt: '2026-12-22T00:20', countMode: 'rowcount', records: [{ code: '1' }, { code: '1' }] })).data.totalQty, 2);
+});
+
+test('legacy hourly snapshots are preserved and read as HH:00 sets', async () => {
+  const db = env.DB.raw;
+  db.prepare(`INSERT INTO snapshots (category, snapshot_date, hour, headers_json, office_field, row_count, updated_at, updated_by) VALUES ('cod','2026-12-20',14,?, 'รหัสที่ทำการปลายทาง', 2, '2026-12-20 07:05:00', 'admin')`)
+    .run(JSON.stringify(['ลำดับ', 'รหัสที่ทำการปลายทาง', 'ที่ทำการปลายทาง', 'จำนวน(ชิ้น)', 'จำนวนเงินค้างส่ง(บาท)', 'ช่วงวันคงค้าง']));
+  const id = db.prepare('SELECT id FROM snapshots').get().id;
+  db.prepare('INSERT INTO snapshot_chunks (snapshot_id, chunk_index, rows_json) VALUES (?,0,?)').run(id, JSON.stringify([
+    { 'รหัสที่ทำการปลายทาง': 'T0001', 'ที่ทำการปลายทาง': 'ทดสอบ ก', 'จำนวน(ชิ้น)': '16', 'จำนวนเงินค้างส่ง(บาท)': '800.5', 'ช่วงวันคงค้าง': 'คงค้าง 1 วัน' },
+    { 'รหัสที่ทำการปลายทาง': 'T0002', 'ที่ทำการปลายทาง': 'ทดสอบ ข', 'จำนวน(ชิ้น)': '6', 'จำนวนเงินค้างส่ง(บาท)': '300', 'ช่วงวันคงค้าง': 'คงค้าง 2-4 วัน' }
+  ]));
+  const day = (await call('day?date=2026-12-20')).data.uploads;
+  assert.deepEqual(day.map(u => [u.source, u.dataAt, u.group, u.totalQty]).sort(), [['legacy', '2026-12-20T14:00', '1', 16], ['legacy', '2026-12-20T14:00', '2-4', 6]]);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM snapshots').get().n, 1);
+  const dates = (await call('dates')).data.dates.map(d => d.date);
+  assert.ok(dates.includes('2026-12-20') && dates.includes(D));
+});
+
+test('delete a set', async () => {
+  const day = (await call('day?date=' + D)).data.uploads;
+  const target = day.find(u => u.dataAt.endsWith('16:45') && u.group === '5');
+  assert.equal((await call('delete', { id: target.id })).data.deleted, 1);
+  assert.equal((await call('day?date=' + D)).data.uploads.some(u => u.id === target.id), false);
+});
+
+const dir = process.env.PARCEL_SAMPLE_DIR;
+// Expected totals are computed independently from the file (no real figures are stored here).
+test('real Excel samples: totals come from จำนวน(ชิ้น), not row count', { skip: !dir || !existsSync(join(dir || '', 'Tracking_cod.xlsx')) }, async () => {
+  const require = createRequire(import.meta.url);
+  const XLSX = require(process.env.XLSX_LIB);
+  const load = f => {
+    const wb = XLSX.read(readFileSync(join(dir, f)), { type: 'buffer' });
+    const sh = wb.Sheets[wb.SheetNames[0]];
+    return extractRecords(XLSX.utils.sheet_to_json(sh, { header: 1, raw: true, defval: null }), XLSX.utils.sheet_to_json(sh, { header: 1, raw: false, defval: null }));
+  };
+  const cod = load('Tracking_cod.xlsx'), ret = load('Tracking_return.xlsx');
+  const sumQty = r => r.records.reduce((s, x) => s + x.qty, 0);
+  const a = await call('upload', { category: 'cod', group: '1', reportDate: '2026-12-19', dataAt: '2026-12-19T09:00', hasAmount: true, records: cod.records });
+  assert.equal(a.status, 200, JSON.stringify(a.data));
+  assert.equal(a.data.totalQty, sumQty(cod));
+  assert.notEqual(a.data.totalQty, cod.records.length);
+  assert.equal(a.data.rowCount, cod.records.length);
+  assert.equal(a.data.totalAmount, Math.round(cod.records.reduce((s, x) => s + x.amount, 0) * 100) / 100);
+  const b = await call('upload', { category: 'return', group: '1-4', reportDate: '2026-12-19', dataAt: '2026-12-19T09:00', records: ret.records });
+  assert.equal(b.data.totalQty, sumQty(ret));
+  assert.equal(b.data.rowCount, ret.records.length);
+  if (process.env.PARCEL_EXPECT) assert.equal(`${a.data.totalQty},${b.data.totalQty}`, process.env.PARCEL_EXPECT);
+  const offices = (await call('day?date=2026-12-19')).data.uploads.find(u => u.category === 'return').offices;
+  assert.ok(offices.every((o, i) => i === 0 || offices[i - 1].qty >= o.qty));
+  assert.equal(offices.reduce((s, o) => s + o.qty, 0), sumQty(ret));
+});

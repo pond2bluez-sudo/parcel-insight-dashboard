@@ -1,0 +1,361 @@
+// Parcel Insight — shared report logic (browser, Worker and tests).
+// All times are Asia/Bangkok wall-clock values (UTC+7, no daylight saving).
+
+export const CATEGORIES = {
+  cod: { label: 'COD Reminder', short: 'COD', groups: ['1', '2-4', '5'], money: true, requireQty: true },
+  return: { label: 'Return Minder', short: 'Return', groups: ['1-4', '5', '6-7', '8-14', '15'], money: false, requireQty: true },
+  movement: { label: 'Movement Notifications', short: 'Movement', groups: [], money: false, requireQty: false }
+};
+export const CATEGORY_KEYS = Object.keys(CATEGORIES);
+export const MAX_ROWS = 20000;
+
+export function groupLabel(group) {
+  return group ? `${group.replace('-', '–')} วัน` : 'ไม่แยกช่วงวัน';
+}
+export function comboLabel(combo) {
+  const [cat, group] = combo.split('|');
+  const c = CATEGORIES[cat];
+  return (c ? c.short : cat) + (group ? ` ${groupLabel(group)}` : '');
+}
+// Legacy rows stored "คงค้าง 2-4 วัน"; new data stores "2-4".
+export function normalizeGroup(category, value) {
+  const raw = String(value ?? '').replace(/คงค้าง|วัน/g, '').replace(/[–—]/g, '-').replace(/\s+/g, '');
+  const groups = CATEGORIES[category]?.groups || [];
+  return groups.includes(raw) ? raw : '';
+}
+export function validGroup(category, group) {
+  const groups = CATEGORIES[category]?.groups;
+  if (!groups) return false;
+  return groups.length ? groups.includes(group) : group === '';
+}
+
+/* ---------- date & time ---------- */
+const TH_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+const TH_MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+export function isDate(v) {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+export function isDateTime(v) {
+  return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(v) && isDate(v.slice(0, 10));
+}
+export function bangkokNow(now = new Date()) {
+  const t = new Date(now.getTime() + 7 * 3600 * 1000).toISOString();
+  return { date: t.slice(0, 10), time: t.slice(11, 16), dateTime: t.slice(0, 16) };
+}
+export function addDays(date, n) {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+export function thaiDate(date, short = false) {
+  if (!isDate(date)) return '—';
+  const [y, m, d] = date.split('-').map(Number);
+  return `${d} ${(short ? TH_MONTHS_SHORT : TH_MONTHS)[m - 1]} ${y + 543}`;
+}
+// Minutes from midnight of reportDate; data after midnight counts beyond 1440.
+export function minutesFrom(reportDate, dataAt) {
+  const a = Date.parse(`${reportDate}T00:00:00Z`);
+  const b = Date.parse(`${dataAt}:00Z`);
+  return Math.round((b - a) / 60000);
+}
+export function minutesBetween(fromAt, toAt) {
+  return Math.round((Date.parse(`${toAt}:00Z`) - Date.parse(`${fromAt}:00Z`)) / 60000);
+}
+export function timeLabel(dataAt, reportDate) {
+  const t = dataAt.slice(11, 16);
+  if (reportDate && dataAt.slice(0, 10) !== reportDate) {
+    const days = Math.round((Date.parse(`${dataAt.slice(0, 10)}T00:00:00Z`) - Date.parse(`${reportDate}T00:00:00Z`)) / 86400000);
+    return `${t} (${days > 0 ? '+' : ''}${days} วัน)`;
+  }
+  return t;
+}
+export function durationLabel(minutes) {
+  if (minutes == null) return '—';
+  if (minutes < 0) return `${durationLabel(-minutes)} (ก่อนเวลาฐาน)`;
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  if (!h) return `${m} นาที`;
+  return m ? `${h} ชม. ${m} นาที` : `${h} ชม.`;
+}
+
+/* ---------- number formatting ---------- */
+export function fmtInt(n) { return n == null || !Number.isFinite(n) ? '—' : Math.round(n).toLocaleString('en-US'); }
+export function fmtMoney(n) { return n == null || !Number.isFinite(n) ? '—' : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+export function fmtPct(n) { return n == null || !Number.isFinite(n) ? '—' : `${n.toFixed(2)}%`; }
+
+/* ---------- Excel parsing ---------- */
+const squash = s => String(s ?? '').replace(/\s+/g, '').toLowerCase();
+export function detectColumns(headers) {
+  const h = headers.map(squash);
+  const find = test => h.findIndex(test);
+  const code = find(x => x.includes('รหัส') && x.includes('ที่ทำการ'));
+  const name = find((x, i) => i !== code && x.includes('ที่ทำการ') && !x.includes('รหัส'));
+  const qty = find(x => x.includes('จำนวน') && x.includes('ชิ้น'));
+  const amount = find(x => x.includes('เงิน') || x.includes('บาท'));
+  const seq = find(x => x === 'ลำดับ' || x === 'no' || x === 'no.');
+  return { seq, code, name, qty, amount };
+}
+export function findHeaderRow(matrix) {
+  const limit = Math.min(matrix.length, 20);
+  for (let i = 0; i < limit; i++) {
+    const c = detectColumns(matrix[i] || []);
+    if (c.qty >= 0 && (c.code >= 0 || c.name >= 0)) return i;
+  }
+  for (let i = 0; i < limit; i++) if ((matrix[i] || []).filter(x => String(x ?? '').trim()).length >= 2) return i;
+  return -1;
+}
+
+export function parseQuantity(value) {
+  if (value == null) return { ok: false, reason: 'ค่าว่าง' };
+  let n;
+  if (typeof value === 'number') n = value;
+  else {
+    const s = String(value).trim().replace(/,/g, '');
+    if (!s) return { ok: false, reason: 'ค่าว่าง' };
+    if (!/^[-+]?\d+(\.\d+)?$/.test(s)) return { ok: false, reason: 'ไม่ใช่ตัวเลข' };
+    n = Number(s);
+  }
+  if (!Number.isFinite(n)) return { ok: false, reason: 'ไม่ใช่ตัวเลข' };
+  if (n < 0) return { ok: false, reason: 'ค่าติดลบ' };
+  if (!Number.isInteger(n)) return { ok: false, reason: 'ไม่ใช่จำนวนเต็ม' };
+  return { ok: true, value: n };
+}
+export function parseAmount(value) {
+  if (value == null || String(value).trim() === '') return { ok: false, reason: 'ค่าว่าง' };
+  const n = typeof value === 'number' ? value : (/^[-+]?\d+(\.\d+)?$/.test(String(value).trim().replace(/,/g, '')) ? Number(String(value).trim().replace(/,/g, '')) : NaN);
+  if (!Number.isFinite(n)) return { ok: false, reason: 'ไม่ใช่ตัวเลข' };
+  if (n < 0) return { ok: false, reason: 'ค่าติดลบ' };
+  return { ok: true, value: Math.round(n * 100) / 100 };
+}
+const text = v => (v == null ? '' : String(v).trim());
+
+/**
+ * Turn sheet matrices into plain records.
+ * rawMatrix keeps numbers as numbers; textMatrix holds the displayed text (keeps office codes as written).
+ */
+export function extractRecords(rawMatrix, textMatrix = rawMatrix, columns = null, headerRow = null) {
+  const hr = headerRow ?? findHeaderRow(rawMatrix);
+  if (hr < 0) return { headerRow: -1, headers: [], columns: null, records: [], skipped: [] };
+  const headers = (rawMatrix[hr] || []).map(text);
+  const cols = columns || detectColumns(headers);
+  const records = [], skipped = [];
+  for (let i = hr + 1; i < rawMatrix.length; i++) {
+    const raw = rawMatrix[i] || [], txt = textMatrix[i] || [];
+    if (!raw.some(v => text(v) !== '')) continue;
+    const pick = (k, src) => (cols[k] >= 0 ? src[cols[k]] : undefined);
+    const rec = {
+      line: i + 1,
+      code: text(pick('code', txt) ?? pick('code', raw)),
+      name: text(pick('name', txt) ?? pick('name', raw)),
+      qty: pick('qty', raw),
+      amount: pick('amount', raw)
+    };
+    const label = text(pick('seq', raw)) + ' ' + rec.name + ' ' + rec.code;
+    if (!rec.code && /รวม|total/i.test(label)) { skipped.push({ line: i + 1, reason: 'แถวยอดรวมท้ายตาราง (ไม่นำมารวมซ้ำ)' }); continue; }
+    records.push(rec);
+  }
+  return { headerRow: hr, headers, columns: cols, records, skipped };
+}
+
+/**
+ * Validate records and total them. mode 'quantity' sums จำนวน(ชิ้น); mode 'rowcount' (Movement only) counts one row as one item.
+ * Never falls back to row count for COD / Return.
+ */
+export function summarize(records, { category, mode = 'quantity', hasAmount = false } = {}) {
+  const cat = CATEGORIES[category];
+  const issues = [], warnings = [];
+  if (!cat) return { valid: false, totalQty: null, totalAmount: null, rowCount: 0, offices: [], issues: [{ reason: 'หมวดรายงานไม่ถูกต้อง' }], warnings, duplicates: [] };
+  if (mode === 'rowcount' && cat.requireQty) {
+    return { valid: false, totalQty: null, totalAmount: null, rowCount: records.length, offices: [], issues: [{ reason: `${cat.label} ต้องรวมจากคอลัมน์ จำนวน(ชิ้น) ห้ามใช้จำนวนแถว` }], warnings, duplicates: [] };
+  }
+  const offices = new Map(), seen = new Map();
+  let total = 0, amount = 0, amountOk = cat.money && hasAmount;
+  if (cat.money && !hasAmount) warnings.push({ reason: 'ไม่พบคอลัมน์ จำนวนเงินค้างส่ง(บาท) — ไม่แสดงยอดเงิน' });
+  for (const r of records) {
+    let q;
+    if (mode === 'rowcount') q = { ok: true, value: 1 };
+    else q = parseQuantity(r.qty);
+    if (!q.ok) { issues.push({ line: r.line, field: 'จำนวน(ชิ้น)', reason: q.reason, value: r.qty == null ? '' : String(r.qty) }); continue; }
+    let a = null;
+    if (amountOk) {
+      const p = parseAmount(r.amount);
+      if (p.ok) a = p.value;
+      else { amountOk = false; warnings.push({ line: r.line, field: 'จำนวนเงินค้างส่ง(บาท)', reason: `${p.reason} — ไม่แสดงยอดเงินรวม`, value: r.amount == null ? '' : String(r.amount) }); }
+    }
+    const code = r.code || '';
+    if (!code) warnings.push({ line: r.line, field: 'รหัสที่ทำการ', reason: 'ไม่มีรหัสที่ทำการ ใช้ชื่อแทน' });
+    const key = code || `ไม่ระบุรหัส:${r.name || r.line}`;
+    seen.set(key, (seen.get(key) || 0) + 1);
+    const o = offices.get(key) || { code: key, name: r.name || '', qty: 0, amount: 0, lines: 0 };
+    o.qty += q.value; o.lines += 1;
+    if (a != null) o.amount = Math.round((o.amount + a) * 100) / 100;
+    if (!o.name && r.name) o.name = r.name;
+    offices.set(key, o);
+    total += q.value;
+    if (a != null) amount = Math.round((amount + a) * 100) / 100;
+  }
+  const duplicates = [...seen].filter(([, n]) => n > 1 && mode === 'quantity').map(([k]) => k);
+  if (duplicates.length) warnings.push({ reason: `พบที่ทำการซ้ำในไฟล์ ${duplicates.length} รหัส — รวมยอดของรหัสเดียวกันแล้ว` });
+  const valid = issues.length === 0 && records.length > 0;
+  if (!records.length) issues.push({ reason: 'ไม่พบแถวข้อมูล' });
+  const list = [...offices.values()].map(o => ({ ...o, amount: amountOk ? o.amount : null })).sort((x, y) => y.qty - x.qty || x.code.localeCompare(y.code));
+  return {
+    valid,
+    totalQty: valid ? total : null,
+    totalAmount: valid && amountOk ? amount : null,
+    rowCount: records.length,
+    offices: valid ? list : [],
+    issues, warnings, duplicates
+  };
+}
+
+/* ---------- intraday series & comparison ---------- */
+export const comboOf = u => `${u.category}|${u.group || ''}`;
+
+export function scopeUploads(uploads, { category = 'all', group = '' } = {}) {
+  return uploads.filter(u => (category === 'all' || u.category === category) && (!group || u.group === group));
+}
+
+// One point per distinct data time. qty is null when any set in the point has no valid total.
+export function buildPoints(uploads, reportDate) {
+  const by = new Map();
+  for (const u of uploads) {
+    if (!by.has(u.dataAt)) by.set(u.dataAt, []);
+    by.get(u.dataAt).push(u);
+  }
+  const points = [...by.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([dataAt, list]) => {
+    const invalid = list.filter(u => u.totalQty == null);
+    return {
+      dataAt,
+      minute: minutesFrom(reportDate, dataAt),
+      label: timeLabel(dataAt, reportDate),
+      uploads: list,
+      combos: [...new Set(list.map(comboOf))].sort(),
+      qty: invalid.length ? null : list.reduce((s, u) => s + u.totalQty, 0),
+      amount: list.every(u => u.totalAmount != null) ? list.reduce((s, u) => s + u.totalAmount, 0) : null,
+      invalidReasons: invalid.map(u => `${comboLabel(comboOf(u))}: ${u.issueSummary || 'จำนวนชิ้นไม่ถูกต้อง'}`),
+      legacy: list.some(u => u.source === 'legacy')
+    };
+  });
+  const expected = [...new Set(points.flatMap(p => p.combos))].sort();
+  for (const p of points) {
+    p.missing = expected.filter(c => !p.combos.includes(c));
+    p.missingLabels = p.missing.map(comboLabel).join(', ');
+    p.complete = p.missing.length === 0 && p.qty != null;
+  }
+  return points;
+}
+
+export function trendOf(diff) { return diff == null ? 'none' : diff < 0 ? 'down' : diff > 0 ? 'up' : 'flat'; }
+
+function mismatchReason(cur, base) {
+  const onlyCur = cur.combos.filter(c => !base.combos.includes(c));
+  const onlyBase = base.combos.filter(c => !cur.combos.includes(c));
+  const cats = list => new Set(list.map(c => c.split('|')[0]));
+  const curCats = cats(cur.combos), baseCats = cats(base.combos);
+  const sameCats = curCats.size === baseCats.size && [...curCats].every(c => baseCats.has(c));
+  const parts = [];
+  if (onlyBase.length) parts.push(`${base.label} มี ${onlyBase.map(comboLabel).join(', ')} แต่ ${cur.label} ไม่มี`);
+  if (onlyCur.length) parts.push(`${cur.label} มี ${onlyCur.map(comboLabel).join(', ')} แต่ ${base.label} ไม่มี`);
+  return (sameCats ? 'ช่วงวันคงค้างของสองช่วงไม่ตรงกัน: ' : 'หมวดข้อมูลของสองช่วงไม่ครบเท่ากัน: ') + parts.join(' · ');
+}
+
+/**
+ * Compare a point with its base.
+ * diff = current − base; pctChange = (current − base) / base × 100;
+ * pctDecrease = (base − current) / base × 100 (positive when work went down).
+ */
+export function comparePoints(cur, base) {
+  const out = { comparable: false, reason: '', diff: null, pctChange: null, pctDecrease: null, minutes: null, ratePerHour: null, trend: 'none' };
+  if (!cur || !base) { out.reason = 'ไม่มีช่วงเปรียบเทียบ'; return out; }
+  out.minutes = minutesBetween(base.dataAt, cur.dataAt);
+  if (cur.qty == null || base.qty == null) {
+    out.reason = 'ข้อมูลจำนวนชิ้นไม่ถูกต้อง: ' + [...(base.qty == null ? base.invalidReasons : []), ...(cur.qty == null ? cur.invalidReasons : [])].join(' · ');
+    return out;
+  }
+  const same = cur.combos.length === base.combos.length && cur.combos.every(c => base.combos.includes(c));
+  if (!same) { out.reason = mismatchReason(cur, base); return out; }
+  out.comparable = true;
+  out.diff = cur.qty - base.qty;
+  out.trend = trendOf(out.diff);
+  if (base.qty === 0) out.reason = 'ฐานเปรียบเทียบเป็นศูนย์ จึงไม่คำนวณเปอร์เซ็นต์';
+  else {
+    out.pctChange = ((cur.qty - base.qty) / base.qty) * 100;
+    out.pctDecrease = ((base.qty - cur.qty) / base.qty) * 100;
+  }
+  if (out.minutes > 0) out.ratePerHour = (base.qty - cur.qty) / (out.minutes / 60);
+  return out;
+}
+
+// mode: 'previous' (A) | 'first' (B) | 'custom' (C, baseAt = data time of the chosen point)
+export function trendRows(points, mode = 'previous', baseAt = '') {
+  const custom = points.find(p => p.dataAt === baseAt);
+  return points.map((p, i) => {
+    let base = null;
+    if (mode === 'previous') base = points[i - 1] || null;
+    else if (mode === 'first') base = i === 0 ? null : points[0];
+    else base = custom && custom !== p ? custom : null;
+    const isBase = (mode === 'first' && i === 0) || (mode === 'custom' && custom === p);
+    return { seq: i + 1, point: p, base, isBase, cmp: base ? comparePoints(p, base) : null };
+  });
+}
+
+// Day summary: first and latest complete points (same data sets) — never sums points together.
+export function daySummary(points) {
+  const complete = points.filter(p => p.complete);
+  const uploadsCount = points.reduce((s, p) => s + p.uploads.length, 0);
+  const latestAt = points.length ? points[points.length - 1] : null;
+  const res = { uploadsCount, pointsCount: points.length, latest: latestAt, first: null, last: null, cmp: null, note: '' };
+  if (!points.length) { res.note = 'ยังไม่มีข้อมูลในวันที่เลือก'; return res; }
+  if (!complete.length) {
+    res.note = 'ยังไม่มีช่วงเวลาที่ข้อมูลครบทุกหมวด/ช่วงวัน จึงไม่สรุปยอดสะสม';
+    return res;
+  }
+  res.first = complete[0];
+  res.last = complete[complete.length - 1];
+  if (complete.length === 1) res.note = 'มีข้อมูลครบเพียงช่วงเดียว ยังเปรียบเทียบไม่ได้';
+  else res.cmp = comparePoints(res.last, res.first);
+  const skipped = points.length - complete.length;
+  if (skipped) res.note = (res.note ? res.note + ' · ' : '') + `ข้าม ${skipped} ช่วงที่ข้อมูลไม่ครบหรือจำนวนไม่ถูกต้อง`;
+  return res;
+}
+
+/* ---------- offices ---------- */
+export function officesOf(point) {
+  const m = new Map();
+  if (!point || point.qty == null) return m;
+  for (const u of point.uploads) for (const o of u.offices || []) {
+    const x = m.get(o.code) || { code: o.code, name: o.name, qty: 0, amount: null };
+    x.qty += o.qty;
+    if (o.amount != null) x.amount = (x.amount || 0) + o.amount;
+    if (!x.name) x.name = o.name;
+    m.set(o.code, x);
+  }
+  return m;
+}
+
+/**
+ * Rank offices at `point`, compared with `base`.
+ * Offices that disappear are reported as "not found in the current set" — never assumed to be zero.
+ */
+export function officeComparison(point, base, cmp) {
+  const cur = officesOf(point), prev = base ? officesOf(base) : new Map();
+  const canCompare = !!(base && cmp && cmp.comparable);
+  const rows = [...cur.values()].map(o => {
+    const b = prev.get(o.code);
+    let status = 'none', diff = null, pct = null;
+    if (!base) status = 'nobase';
+    else if (!canCompare) status = 'incomparable';
+    else if (!b) status = 'new';
+    else {
+      diff = o.qty - b.qty;
+      pct = b.qty === 0 ? null : (diff / b.qty) * 100;
+      status = trendOf(diff);
+    }
+    return { ...o, baseQty: b ? b.qty : null, diff, pct, status };
+  }).sort((x, y) => y.qty - x.qty || String(x.code).localeCompare(String(y.code)));
+  rows.forEach((r, i) => { r.rank = i + 1; });
+  const gone = canCompare ? [...prev.values()].filter(o => !cur.has(o.code)).map(o => ({ ...o, baseQty: o.qty, status: 'gone' })) : [];
+  return { rows, gone, canCompare };
+}

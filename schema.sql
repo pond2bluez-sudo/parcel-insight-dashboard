@@ -1,3 +1,4 @@
+-- Legacy hourly snapshots (kept as-is, read-only history; never dropped)
 CREATE TABLE IF NOT EXISTS snapshots (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   category TEXT NOT NULL CHECK(category IN ('return','movement','cod')),
@@ -24,3 +25,25 @@ CREATE TABLE IF NOT EXISTS auth_attempts (
   window_start INTEGER NOT NULL,
   failed_count INTEGER NOT NULL DEFAULT 0
 );
+
+-- One row per uploaded data set, timed to the minute (Asia/Bangkok wall clock).
+-- The Worker also creates this table on first API request, so a deploy without migrations still works.
+CREATE TABLE IF NOT EXISTS report_uploads (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  category TEXT NOT NULL CHECK(category IN ('cod','return','movement')),
+  aging_group TEXT NOT NULL DEFAULT '',          -- cod: 1 | 2-4 | 5 ; return: 1-4 | 5 | 6-7 | 8-14 | 15 ; movement: ''
+  report_date TEXT NOT NULL,                     -- YYYY-MM-DD report day
+  data_at TEXT NOT NULL,                         -- YYYY-MM-DDTHH:MM data time (may be after midnight of the next day)
+  uploaded_at TEXT NOT NULL,                     -- server time the set was saved (UTC ISO-8601)
+  file_name TEXT NOT NULL DEFAULT '',
+  count_mode TEXT NOT NULL DEFAULT 'quantity',   -- quantity = sum of จำนวน(ชิ้น); rowcount = Movement without a quantity column
+  total_qty INTEGER,
+  total_amount REAL,                             -- COD money, stored separately from item counts
+  row_count INTEGER NOT NULL DEFAULT 0,
+  office_count INTEGER NOT NULL DEFAULT 0,
+  warnings_json TEXT NOT NULL DEFAULT '[]',
+  offices_json TEXT NOT NULL DEFAULT '[]',       -- [{code,name,qty,amount,lines}] aggregated per office code
+  updated_by TEXT NOT NULL DEFAULT '',
+  UNIQUE(category, aging_group, report_date, data_at)
+);
+CREATE INDEX IF NOT EXISTS idx_report_uploads_date ON report_uploads(report_date, data_at);
