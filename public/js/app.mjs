@@ -5,6 +5,7 @@ import {
 } from './core.mjs';
 import { renderLineChart, changeText } from './chart.mjs';
 import { renderBreakdown, initBreakdown } from './breakdown.mjs';
+import { ic, hydrateIcons } from './icons.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -152,25 +153,25 @@ function renderKpis(points) {
   const cards = [];
   const latestUploaded = s.latest ? s.latest.uploads.map(u => u.uploadedAt).sort().pop() : null;
   if (s.first) {
-    cards.push(kpi('จำนวนชิ้นงานเริ่มต้น', `${fmtInt(s.first.qty)}<small>ชิ้น</small>`, `เวลา ${s.first.label} น.`, '', '◔', 'navy'));
-    cards.push(kpi('จำนวนชิ้นงานล่าสุด', `${fmtInt(s.last.qty)}<small>ชิ้น</small>`, `เวลา ${s.last.label} น.${isCod && s.last.amount != null ? ` · เงินค้างส่ง ${fmtMoney(s.last.amount)} บาท` : ''}`, '', '◉', 'hero'));
+    cards.push(kpi('จำนวนชิ้นงานเริ่มต้น', `${fmtInt(s.first.qty)}<small>ชิ้น</small>`, `เวลา ${s.first.label} น.`, '', ic('play'), 'navy'));
+    cards.push(kpi('จำนวนชิ้นงานล่าสุด', `${fmtInt(s.last.qty)}<small>ชิ้น</small>`, `เวลา ${s.last.label} น.${isCod && s.last.amount != null ? ` · เงินค้างส่ง ${fmtMoney(s.last.amount)} บาท` : ''}`, '', ic('target'), 'hero'));
   } else {
-    cards.push(kpi('จำนวนชิ้นงานเริ่มต้น', '—', 'ยังไม่มีช่วงที่ข้อมูลครบ', 'none', '◔'));
-    cards.push(kpi('จำนวนชิ้นงานล่าสุด', '—', 'ยังไม่มีช่วงที่ข้อมูลครบ', 'none', '◉'));
+    cards.push(kpi('จำนวนชิ้นงานเริ่มต้น', '—', 'ยังไม่มีช่วงที่ข้อมูลครบ', 'none', ic('play')));
+    cards.push(kpi('จำนวนชิ้นงานล่าสุด', '—', 'ยังไม่มีช่วงที่ข้อมูลครบ', 'none', ic('target')));
   }
   const c = s.cmp;
   if (c && c.comparable) {
     const cls = trendCls(c.diff);
     const word = c.diff > 0 ? 'เพิ่มขึ้นสะสม' : 'ลดลงสะสม';
-    cards.push(kpi(`จำนวนชิ้นงาน${word}`, `${arw(cls)}${fmtInt(Math.abs(c.diff))}<small>ชิ้น</small>`, `${s.first.label} → ${s.last.label} น. · ${trendWord(c.diff)}`, cls, ARROW[cls] || '●', cls));
-    cards.push(kpi(`เปอร์เซ็นต์${word}`, c.pctDecrease == null ? '—' : `${arw(cls)}${fmtPct(Math.abs(c.pctDecrease))}`, c.pctDecrease == null ? c.reason : (c.diff > 0 ? 'สูตร (ล่าสุด − เริ่มต้น) ÷ เริ่มต้น × 100' : 'สูตร (เริ่มต้น − ล่าสุด) ÷ เริ่มต้น × 100'), c.pctDecrease == null ? 'none' : cls, '%', c.pctDecrease == null ? 'navy' : cls));
+    cards.push(kpi(`จำนวนชิ้นงาน${word}`, `${arw(cls)}${fmtInt(Math.abs(c.diff))}<small>ชิ้น</small>`, `${s.first.label} → ${s.last.label} น. · ${trendWord(c.diff)}`, cls, ic(cls === 'down' ? 'down' : cls === 'up' ? 'up' : 'flat'), cls));
+    cards.push(kpi(`เปอร์เซ็นต์${word}`, c.pctDecrease == null ? '—' : `${arw(cls)}${fmtPct(Math.abs(c.pctDecrease))}`, c.pctDecrease == null ? c.reason : (c.diff > 0 ? 'สูตร (ล่าสุด − เริ่มต้น) ÷ เริ่มต้น × 100' : 'สูตร (เริ่มต้น − ล่าสุด) ÷ เริ่มต้น × 100'), c.pctDecrease == null ? 'none' : cls, ic('percent'), c.pctDecrease == null ? 'navy' : cls));
   } else {
     const why = c ? c.reason : (s.note || 'ต้องมีอย่างน้อย 2 ช่วงที่ข้อมูลครบ');
-    cards.push(kpi('จำนวนชิ้นงานลดลงสะสม', '—', esc(why), 'none', '▼'));
-    cards.push(kpi('เปอร์เซ็นต์ลดลงสะสม', '—', 'เปรียบเทียบไม่ได้', 'none', '%'));
+    cards.push(kpi('จำนวนชิ้นงานลดลงสะสม', '—', esc(why), 'none', ic('down')));
+    cards.push(kpi('เปอร์เซ็นต์ลดลงสะสม', '—', 'เปรียบเทียบไม่ได้', 'none', ic('percent')));
   }
-  cards.push(kpi('ชุดข้อมูลที่อัปโหลด', `${fmtInt(s.uploadsCount)}<small>ชุด</small>`, `${s.pointsCount} ช่วงเวลา · ${thaiDate(state.date, true)}`, '', '⇪', 'gold'));
-  cards.push(kpi('เวลาอัปเดตล่าสุด', s.latest ? `${s.latest.label}<small>น.</small>` : '—', latestUploaded ? `บันทึกเข้าระบบ ${bkkTime(latestUploaded).time} น.` : 'ยังไม่มีการอัปโหลด', s.latest ? '' : 'none', '◷', 'blue'));
+  cards.push(kpi('ชุดข้อมูลที่อัปโหลด', `${fmtInt(s.uploadsCount)}<small>ชุด</small>`, `${s.pointsCount} ช่วงเวลา · ${thaiDate(state.date, true)}`, '', ic('upload'), 'gold'));
+  cards.push(kpi('เวลาอัปเดตล่าสุด', s.latest ? `${s.latest.label}<small>น.</small>` : '—', latestUploaded ? `บันทึกเข้าระบบ ${bkkTime(latestUploaded).time} น.` : 'ยังไม่มีการอัปโหลด', s.latest ? '' : 'none', ic('clock'), 'blue'));
   $('kpis').innerHTML = cards.join('');
   const parts = [];
   if (s.first && s.last) parts.push(`ช่วงเปรียบเทียบ <b>${s.first.label} น. → ${s.last.label} น.</b> (${durationLabel(c ? c.minutes : 0)})`);
@@ -330,7 +331,8 @@ function renderOfficeOverview() {
   const cols = OV_COLS.filter(c => c[0] !== 'movQty' || v.mov);
   $('officeTitle').textContent = 'ที่ทำการคงค้าง — ภาพรวม COD และ Return';
   $('officeSub').textContent = 'แต่ละหมวดใช้ชุดข้อมูลเวลาล่าสุดของหมวดนั้น (หรือเวลาที่เลือก) · คลิกหัวตารางเพื่อเรียงลำดับ';
-  const tile = (cls, label, value, unit, note) => '<div class="ostile ' + cls + '"><span>' + label + '</span><b>' + value + '<small>' + unit + '</small></b><em>' + note + '</em></div>';
+  const TILE_IC = { cod: 'box', money: 'cash', ret: 'ret', mov: 'swap', ofc: 'office' };
+  const tile = (cls, label, value, unit, note) => '<div class="ostile ' + cls + '"><span><i class="oic">' + ic(TILE_IC[cls]) + '</i>' + label + '</span><b>' + value + '<small>' + unit + '</small></b><em>' + note + '</em></div>';
   $('officeSummary').classList.remove('hidden');
   $('officeSummary').innerHTML =
     tile('cod', 'COD ค้างส่งเงิน · ชิ้นงานทั้งหมด', v.cod && v.cod.qty != null ? fmtInt(v.cod.qty) : '—', 'ชิ้น', 'ข้อมูล ณ ' + at(v.cod) + (v.cod && !v.cod.complete ? ' · ช่วงวันไม่ครบ' : '')) +
@@ -377,24 +379,24 @@ function renderExec() {
   if (cod || ret) {
     const urgent = (cod5 && cod5.qty > 0) || (r15 && r15.qty > 0);
     const watch = crit > 0 || (cod && !cod.complete) || (ret && !ret.complete);
-    st = urgent ? ['up', '● ต้องเร่งดำเนินการ'] : watch ? ['warn', '● เฝ้าระวัง'] : ['down', '● อยู่ในเกณฑ์ดี'];
+    st = urgent ? ['up', 'ต้องเร่งดำเนินการ', 'alert'] : watch ? ['warn', 'เฝ้าระวัง', 'eye'] : ['down', 'อยู่ในเกณฑ์ดี', 'check'];
   }
   $('execStatus').className = 'execstatus ' + st[0];
-  $('execStatus').textContent = st[1];
+  $('execStatus').innerHTML = (st[2] ? ic(st[2]) : '') + esc(st[1]);
   const topCod = v.rows.filter(r => r.codAmount).sort((a, b) => b.codAmount - a.codAmount)[0];
   const topCrit = v.rows.filter(r => r.retCrit).sort((a, b) => b.retCrit - a.retCrit)[0];
   const item = (cls, icon, label, big, lines) => '<div class="execitem ' + cls + '"><div class="eicon">' + icon + '</div><div class="ebody"><div class="elabel">' + label + '</div><div class="ebig">' + big + '</div>' + lines.filter(Boolean).map(l => '<div class="eline">' + l + '</div>').join('') + '</div></div>';
   const miss = s => (s && !s.complete ? '<span class="t-up">ข้อมูลไม่ครบ: ' + esc([...s.missing, ...s.invalid].map(groupLabel).join(', ')) + '</span>' : '');
   $('execGrid').innerHTML = [
-    item('cod', '฿', 'COD ค้างส่งเงิน', cod && cod.totalQty != null ? fmtInt(cod.totalQty) + ' <small>ชิ้น</small>' : '<span class="t-none">ไม่มีข้อมูล</span>',
+    item('cod', ic('cash'), 'COD ค้างส่งเงิน', cod && cod.totalQty != null ? fmtInt(cod.totalQty) + ' <small>ชิ้น</small>' : '<span class="t-none">ไม่มีข้อมูล</span>',
       cod ? [cod.totalAmount == null ? '' : 'เงินค้างส่ง <b class="money">' + fmtMoney(cod.totalAmount) + '</b> บาท', trendOf('cod'), cod5 && !cod5.missing ? 'ค้างส่ง 5 วัน: ' + (cod5.qty > 0 ? '<b class="t-up">' + fmtInt(cod5.qty) + ' ชิ้น</b>' : '<b class="t-down">0 ชิ้น ✓</b>') : '', miss(cod)] : []),
-    item('ret', '▣', 'Return นำจ่ายไม่สำเร็จ', ret && ret.totalQty != null ? fmtInt(ret.totalQty) + ' <small>ชิ้น</small>' : '<span class="t-none">ไม่มีข้อมูล</span>',
+    item('ret', ic('ret'), 'Return นำจ่ายไม่สำเร็จ', ret && ret.totalQty != null ? fmtInt(ret.totalQty) + ' <small>ชิ้น</small>' : '<span class="t-none">ไม่มีข้อมูล</span>',
       ret ? [trendOf('return'), 'วิกฤต 8-15 วัน: ' + (crit > 0 ? '<b class="t-up">' + fmtInt(crit) + ' ชิ้น</b>' + (ret.totalQty ? ' (' + fmtPct((crit / ret.totalQty) * 100) + ')' : '') : '<b class="t-down">0 ชิ้น ✓</b>'), miss(ret)] : []),
-    item('focus', '⚑', 'ที่ทำการที่ควรเร่งติดตาม', topCod || topCrit ? '' : '<span class="t-none">—</span>', [
+    item('focus', ic('flag'), 'ที่ทำการที่ควรเร่งติดตาม', topCod || topCrit ? '' : '<span class="t-none">—</span>', [
       topCod ? 'COD เงินค้างสูงสุด: <b>' + esc(topCod.name || topCod.code) + '</b> ' + fmtMoney(topCod.codAmount) + ' บาท (' + fmtInt(topCod.codQty) + ' ชิ้น)' : '',
       topCrit ? 'Return วิกฤตสูงสุด: <b>' + esc(topCrit.name || topCrit.code) + '</b> ' + fmtInt(topCrit.retCrit) + ' ชิ้น' : '',
       v.rows.length ? 'ที่ทำการที่มีงานคงค้าง ' + fmtInt(v.rows.filter(r => r.total > 0).length) + ' แห่ง' : '']),
-    item('data', '◷', 'ความเป็นปัจจุบันของข้อมูล', latest ? timeLabel(latest, state.date) + ' <small>น.</small>' : '—', [
+    item('data', ic('clock'), 'ความเป็นปัจจุบันของข้อมูล', latest ? timeLabel(latest, state.date) + ' <small>น.</small>' : '—', [
       fmtInt(state.uploads.length) + ' ชุดข้อมูลในวันนี้' + (state.viewAt ? ' · กำลังดู ณ ' + timeLabel(state.viewAt, state.date) + ' น.' : ''),
       cod && ret && cod.dataAt !== ret.dataAt ? '<span class="t-none">COD ' + timeLabel(cod.dataAt, state.date) + ' น. · Return ' + timeLabel(ret.dataAt, state.date) + ' น.</span>' : ''])
   ].join('');
@@ -700,6 +702,7 @@ function initUpload() {
 /* ---------- boot ---------- */
 function init() {
   tick(); setInterval(tick, 15000);
+  hydrateIcons();
   initBreakdown(csvDownload);
   document.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => setCategory(b.dataset.cat)));
   $('viewDate').addEventListener('change', e => setDate(e.target.value));

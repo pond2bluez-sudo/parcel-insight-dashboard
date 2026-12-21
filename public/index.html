@@ -18,10 +18,10 @@
     <div class="brand"><div class="mark">Q</div><div><div class="brandname">QMS COD &amp; RETURN REMINDER ปข.5</div><div class="brandsub">ส่วนบริการหลังการขายและคุณภาพ ปข.5</div></div></div>
     <div class="sidetitle">รายงาน</div>
     <nav class="navlist" id="sideNav">
-      <button class="nav active" data-cat="all"><span class="navicon">◧</span><span>ภาพรวมทั้งหมด</span></button>
-      <button class="nav" data-cat="cod"><span class="navicon">฿</span><span>COD Reminder</span></button>
-      <button class="nav" data-cat="return"><span class="navicon">↩</span><span>Return Minder</span></button>
-      <button class="nav" data-cat="movement"><span class="navicon">⇄</span><span>Movement Notifications</span></button>
+      <button class="nav active" data-cat="all"><span class="navicon" data-ic="grid"></span><span>ภาพรวมทั้งหมด</span></button>
+      <button class="nav" data-cat="cod"><span class="navicon" data-ic="cash"></span><span>COD Reminder</span></button>
+      <button class="nav" data-cat="return"><span class="navicon" data-ic="ret"></span><span>Return Minder</span></button>
+      <button class="nav" data-cat="movement"><span class="navicon" data-ic="swap"></span><span>Movement Notifications</span></button>
     </nav>
     <div class="sideinfo">
       <div class="clocklabel">เวลาประเทศไทย</div>
@@ -47,8 +47,8 @@
           <button class="iconbtn" id="nextDay" title="วันถัดไป" aria-label="วันถัดไป">›</button>
           <button class="btn ghost" id="todayBtn">วันนี้</button>
         </div>
-        <button class="btn ghost" id="printBtn" title="พิมพ์ หรือบันทึกเป็น PDF">⎙ <span class="hide-sm">พิมพ์ / PDF</span></button>
-        <button class="btn ghost" id="reloadBtn" title="โหลดข้อมูลใหม่">↻ <span class="hide-sm">โหลดใหม่</span></button>
+        <button class="btn ghost" id="printBtn" title="พิมพ์ หรือบันทึกเป็น PDF"><i data-ic="print"></i><span class="hide-sm">พิมพ์ / PDF</span></button>
+        <button class="btn ghost" id="reloadBtn" title="โหลดข้อมูลใหม่"><i data-ic="refresh"></i><span class="hide-sm">โหลดใหม่</span></button>
         <button class="btn primary" id="adminBtn">เข้าสู่ระบบผู้ดูแล</button>
       </div>
     </header>
@@ -79,7 +79,7 @@
 
     <section class="card execcard hidden" id="execCard" aria-label="สรุปสำหรับผู้บริหาร">
       <div class="exechead">
-        <div><div class="execeyebrow">สรุปสำหรับผู้บริหาร · Executive Summary</div><h2 id="execTitle">—</h2></div>
+        <div class="withic"><span class="hic red" data-ic="brief"></span><div class="execeyebrow">สรุปสำหรับผู้บริหาร · Executive Summary</div><h2 id="execTitle">—</h2></div>
         <span class="execstatus none" id="execStatus">—</span>
       </div>
       <div class="execgrid" id="execGrid"></div>
@@ -89,17 +89,17 @@
       <article class="card bdcard cod" id="codCard"></article>
       <article class="card bdcard ret" id="retCard"></article>
       <article class="card panel" id="codChartCard">
-        <div class="panelhead"><div><h2>เปรียบเทียบ COD ค้างส่งเงินตามช่วงวัน</h2><p class="sub" id="codChartSub"></p></div><span class="bdpill cod">2 แกน</span></div>
+        <div class="panelhead"><div class="withic"><span class="hic navy" data-ic="bars"></span><h2>เปรียบเทียบ COD ค้างส่งเงินตามช่วงวัน</h2><p class="sub" id="codChartSub"></p></div><span class="bdpill cod">2 แกน</span></div>
         <div class="combowrap" id="codCombo"></div>
       </article>
       <article class="card panel" id="retDonutCard">
-        <div class="panelhead"><div><h2>สัดส่วน RETURN นำจ่ายไม่สำเร็จตามช่วงวัน</h2><p class="sub" id="retDonutSub"></p></div><span class="bdpill ret">สัดส่วน</span></div>
+        <div class="panelhead"><div class="withic"><span class="hic red" data-ic="pie"></span><h2>สัดส่วน RETURN นำจ่ายไม่สำเร็จตามช่วงวัน</h2><p class="sub" id="retDonutSub"></p></div><span class="bdpill ret">สัดส่วน</span></div>
         <div id="retDonut"></div>
       </article>
       <article class="card hidden" id="codTopCard">
         <div class="tablehead">
-          <div><h2 id="codTopTitle"></h2><p class="sub" id="codTopSub"></p></div>
-          <div class="tools"><input class="search" id="codTopSearch" placeholder="ค้นหารหัส หรือ ชื่อที่ทำการ..." aria-label="ค้นหาที่ทำการ COD"><button class="btn ghost small" id="codTopCsv">CSV</button></div>
+          <div class="withic"><span class="hic gold" data-ic="trophy"></span><h2 id="codTopTitle"></h2><p class="sub" id="codTopSub"></p></div>
+          <div class="tools"><input class="search" id="codTopSearch" placeholder="ค้นหารหัส หรือ ชื่อที่ทำการ..." aria-label="ค้นหาที่ทำการ COD"><button class="btn ghost small" id="codTopCsv"><i data-ic="download"></i>CSV</button></div>
         </div>
         <div class="topgroups"><span class="sub">ช่วงวันคงค้าง:</span><div class="chips" id="codTopGroups"></div></div>
         <div class="scroll tall"><table class="table toptable" id="codTopTable"></table></div>
@@ -114,13 +114,13 @@
     <section class="grid2" id="trendGrid">
       <article class="card panel chartpanel">
         <div class="panelhead">
-          <div><h2>แนวโน้มงานคงค้างตามเวลาอัปโหลดจริง</h2><p class="sub" id="chartSub">แกนเวลาใช้ระยะห่างจริงระหว่างการอัปโหลด</p></div>
+          <div class="withic"><span class="hic blue" data-ic="trend"></span><h2>แนวโน้มงานคงค้างตามเวลาอัปโหลดจริง</h2><p class="sub" id="chartSub">แกนเวลาใช้ระยะห่างจริงระหว่างการอัปโหลด</p></div>
         </div>
         <div class="legend" id="legend"></div>
         <div class="chartwrap" id="lineChart"></div>
       </article>
       <article class="card panel" id="topCard">
-        <div class="panelhead"><div><h2>Top 10 ที่ทำการคงค้าง</h2><p class="sub" id="topSub">—</p></div></div>
+        <div class="panelhead"><div class="withic"><span class="hic gold" data-ic="trophy"></span><h2>Top 10 ที่ทำการคงค้าง</h2><p class="sub" id="topSub">—</p></div></div>
         <div id="topChart" class="bars"></div>
         <div id="goneNote" class="footnote"></div>
       </article>
@@ -128,16 +128,16 @@
 
     <section class="card">
       <div class="tablehead">
-        <div><h2>สรุปแนวโน้มระหว่างวัน</h2><p class="sub" id="trendSub">—</p></div>
-        <div class="tools"><input class="search" id="trendSearch" placeholder="ค้นหาเวลา / หมายเหตุ…" aria-label="ค้นหาในตารางแนวโน้ม"><button class="btn ghost" id="trendCsv">CSV</button></div>
+        <div class="withic"><span class="hic navy" data-ic="table"></span><h2>สรุปแนวโน้มระหว่างวัน</h2><p class="sub" id="trendSub">—</p></div>
+        <div class="tools"><input class="search" id="trendSearch" placeholder="ค้นหาเวลา / หมายเหตุ…" aria-label="ค้นหาในตารางแนวโน้ม"><button class="btn ghost" id="trendCsv"><i data-ic="download"></i>CSV</button></div>
       </div>
       <div class="scroll"><table class="table" id="trendTable"></table></div>
     </section>
 
     <section class="card">
       <div class="tablehead">
-        <div><h2 id="officeTitle">ที่ทำการคงค้าง</h2><p class="sub" id="officeSub">—</p></div>
-        <div class="tools"><input class="search" id="officeSearch" placeholder="ค้นหารหัสหรือชื่อที่ทำการ…" aria-label="ค้นหาที่ทำการ"><button class="btn ghost" id="officeCsv">CSV</button></div>
+        <div class="withic"><span class="hic navy" data-ic="office"></span><h2 id="officeTitle">ที่ทำการคงค้าง</h2><p class="sub" id="officeSub">—</p></div>
+        <div class="tools"><input class="search" id="officeSearch" placeholder="ค้นหารหัสหรือชื่อที่ทำการ…" aria-label="ค้นหาที่ทำการ"><button class="btn ghost" id="officeCsv"><i data-ic="download"></i>CSV</button></div>
       </div>
       <div class="osum hidden" id="officeSummary"></div>
       <div class="scroll tall"><table class="table" id="officeTable"></table></div>
@@ -145,7 +145,7 @@
 
     <section class="card">
       <div class="tablehead">
-        <div><h2>ชุดข้อมูลของวันที่เลือก</h2><p class="sub">แต่ละชุดเก็บ ประเภทงาน · ช่วงวันคงค้าง · วันที่รายงาน · เวลาของชุดข้อมูล · จำนวนชิ้นรวม</p></div>
+        <div class="withic"><span class="hic gold" data-ic="layers"></span><h2>ชุดข้อมูลของวันที่เลือก</h2><p class="sub">แต่ละชุดเก็บ ประเภทงาน · ช่วงวันคงค้าง · วันที่รายงาน · เวลาของชุดข้อมูล · จำนวนชิ้นรวม</p></div>
         <div class="tools"><input class="search" id="setSearch" placeholder="ค้นหาชุดข้อมูล…" aria-label="ค้นหาชุดข้อมูล"></div>
       </div>
       <div class="scroll"><table class="table" id="setTable"></table></div>
@@ -154,7 +154,7 @@
 
     <section class="card uploadbox hidden" id="uploadPanel">
       <div class="panelhead">
-        <div><h2>นำเข้าชุดข้อมูล Excel</h2><p class="sub">นำเข้าได้หลายไฟล์พร้อมกัน ทุกไฟล์ใช้วันที่และเวลาเดียวกัน ระบบรวมยอดจากคอลัมน์ จำนวน(ชิ้น) และตรวจซ้ำที่เซิร์ฟเวอร์</p></div>
+        <div class="withic"><span class="hic red" data-ic="upload"></span><h2>นำเข้าชุดข้อมูล Excel</h2><p class="sub">นำเข้าได้หลายไฟล์พร้อมกัน ทุกไฟล์ใช้วันที่และเวลาเดียวกัน ระบบรวมยอดจากคอลัมน์ จำนวน(ชิ้น) และตรวจซ้ำที่เซิร์ฟเวอร์</p></div>
         <span class="lock">ผู้ดูแลเท่านั้น</span>
       </div>
       <div class="stephead"><span class="stepno">1</span>วันที่และเวลาของชุดข้อมูล</div>
@@ -185,10 +185,10 @@
 </div>
 
 <nav class="mobilenav" id="mobileNav" aria-label="เมนูหลัก">
-  <button class="active" data-cat="all"><b>◧</b>ภาพรวม</button>
-  <button data-cat="cod"><b>฿</b>COD</button>
-  <button data-cat="return"><b>↩</b>Return</button>
-  <button data-cat="movement"><b>⇄</b>Movement</button>
+  <button class="active" data-cat="all"><b data-ic="grid"></b>ภาพรวม</button>
+  <button data-cat="cod"><b data-ic="cash"></b>COD</button>
+  <button data-cat="return"><b data-ic="ret"></b>Return</button>
+  <button data-cat="movement"><b data-ic="swap"></b>Movement</button>
 </nav>
 
 <div class="modalback" id="loginBack">

@@ -1,6 +1,7 @@
 // COD / Return breakdown by aging group: summary cards, COD money+pieces combo chart,
 // Return share donut and the COD Top 15 offices table. Uses one data time per category.
 import { groupLabel, timeLabel, thaiDate, fmtInt, fmtMoney, groupSnapshot, mergeOffices } from './core.mjs';
+import { ic } from './icons.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -8,16 +9,16 @@ const pct2 = v => (Math.round(v * 100) / 100).toFixed(2) + '%';
 
 export const GROUP_STYLE = {
   cod: {
-    '1': { c: '#1e3a8a', tone: 'slate', word: 'ค้างส่ง 1 วัน' },
-    '2-4': { c: '#f59e0b', tone: 'amber', word: 'ค้างส่ง 2-4 วัน' },
-    '5': { c: '#dc2626', tone: 'red', word: 'ค้างส่ง 5 วัน' }
+    '1': { c: '#1e3a8a', tone: 'slate', word: 'ค้างส่ง 1 วัน', ic: 'clock' },
+    '2-4': { c: '#f59e0b', tone: 'amber', word: 'ค้างส่ง 2-4 วัน', ic: 'hourglass' },
+    '5': { c: '#dc2626', tone: 'red', word: 'ค้างส่ง 5 วัน', ic: 'alert' }
   },
   return: {
-    '1-4': { c: '#1e3a8a', tone: 'blue', word: 'ปกติ' },
-    '5': { c: '#f59e0b', tone: 'amber', word: 'เฝ้าระวัง' },
-    '6-7': { c: '#f97316', tone: 'orange', word: 'เร่งส่งคืน' },
-    '8-14': { c: '#dc2626', tone: 'red', word: 'เกินกำหนด' },
-    '15': { c: '#7f1d1d', tone: 'crit', word: 'วิกฤตสูงสุด' }
+    '1-4': { c: '#1e3a8a', tone: 'blue', word: 'ปกติ', ic: 'check' },
+    '5': { c: '#f59e0b', tone: 'amber', word: 'เฝ้าระวัง', ic: 'eye' },
+    '6-7': { c: '#f97316', tone: 'orange', word: 'เร่งส่งคืน', ic: 'hourglass' },
+    '8-14': { c: '#dc2626', tone: 'red', word: 'เกินกำหนด', ic: 'alert' },
+    '15': { c: '#7f1d1d', tone: 'crit', word: 'วิกฤตสูงสุด', ic: 'flame' }
   }
 };
 const CRITICAL = ['8-14', '15'];
@@ -58,22 +59,22 @@ function box(cat, g, centered) {
   const val = g.missing ? '—' : g.invalid ? '!' : fmtInt(g.qty);
   const sub = g.missing ? '<div class="bm">ไม่มีข้อมูล ณ เวลานี้</div>' : g.invalid ? '<div class="bm">จำนวนชิ้นไม่ถูกต้อง</div>'
     : cat === 'cod' && g.amount != null ? `<div class="bm">${fmtMoney(g.amount)} บาท</div>` : '';
-  const ok = zero && !g.missing ? '<span class="okbadge">✓ ดีเยี่ยม คงค้าง 0 ชิ้น!</span>' : '';
-  return `<div class="bdbox ${tone}${centered ? ' center' : ''}"><div class="bl">${esc(label)}</div><div class="bv">${val}${g.missing || g.invalid ? '' : '<small>ชิ้น</small>'}</div>${sub}${ok}</div>`;
+  const ok = zero && !g.missing ? '<span class="okbadge">' + ic('check') + 'ดีเยี่ยม คงค้าง 0 ชิ้น!</span>' : '';
+  return `<div class="bdbox ${tone}${centered ? ' center' : ''}"><div class="bl">${ic(st.ic, 'gic')}${esc(label)}</div><div class="bv">${val}${g.missing || g.invalid ? '' : '<small>ชิ้น</small>'}</div>${sub}${ok}</div>`;
 }
 function codCard(s) {
-  if (!s) return emptyCard('฿ หมวด COD ค้างส่งเงิน', 'cod', '฿', `ยังไม่มีข้อมูล COD ในวันที่ ${thaiDate(view.date)}`);
-  return `<div class="bdhead"><span class="bdtag cod">฿ หมวด COD ค้างส่งเงิน</span><span class="bdicon cod">฿</span></div>
+  if (!s) return emptyCard(ic('cash') + ' หมวด COD ค้างส่งเงิน', 'cod', ic('cash'), `ยังไม่มีข้อมูล COD ในวันที่ ${thaiDate(view.date)}`);
+  return `<div class="bdhead"><span class="bdtag cod">${ic('cash')} หมวด COD ค้างส่งเงิน</span><span class="bdicon cod">${ic('cash')}</span></div>
     <div class="bdtotal"><b>${s.totalQty == null ? '—' : fmtInt(s.totalQty)}</b><small>ชิ้น</small><b class="money">${s.totalAmount == null ? '—' : fmtMoney(s.totalAmount)}</b><small>บาท</small></div>
     <div class="bdmeta">${timeNote(s)}</div>
     <div class="bdboxes n3">${s.groups.map(g => box('cod', g, false)).join('')}</div>`;
 }
 function retCard(s) {
-  if (!s) return emptyCard('▣ หมวด RETURN นำจ่ายไม่สำเร็จ', 'ret', '▣', `ยังไม่มีข้อมูล Return ในวันที่ ${thaiDate(view.date)}`);
+  if (!s) return emptyCard(ic('ret') + ' หมวด RETURN นำจ่ายไม่สำเร็จ', 'ret', ic('ret'), `ยังไม่มีข้อมูล Return ในวันที่ ${thaiDate(view.date)}`);
   const crit = s.groups.filter(g => CRITICAL.includes(g.group) && !g.missing && !g.invalid);
   const critQty = crit.reduce((t, g) => t + g.qty, 0);
-  const badge = !crit.length ? '' : critQty > 0 ? `<span class="critbadge">⚠ วิกฤต 8-15 วัน: ${fmtInt(critQty)} ชิ้น</span>` : '<span class="okbadge big">✓ ไม่มีงานวิกฤต 8-15 วัน</span>';
-  return `<div class="bdhead"><span class="bdtag ret">▣ หมวด RETURN นำจ่ายไม่สำเร็จ</span><span class="bdicon ret">▣</span></div>
+  const badge = !crit.length ? '' : critQty > 0 ? `<span class="critbadge">${ic('alert')}วิกฤต 8-15 วัน: ${fmtInt(critQty)} ชิ้น</span>` : '<span class="okbadge big">' + ic('check') + 'ไม่มีงานวิกฤต 8-15 วัน</span>';
+  return `<div class="bdhead"><span class="bdtag ret">${ic('ret')} หมวด RETURN นำจ่ายไม่สำเร็จ</span><span class="bdicon ret">${ic('ret')}</span></div>
     <div class="bdtotal"><b>${s.totalQty == null ? '—' : fmtInt(s.totalQty)}</b><small>ชิ้น</small>${badge}</div>
     <div class="bdmeta">${timeNote(s)}</div>
     <div class="bdboxes n5">${s.groups.map(g => box('return', g, true)).join('')}</div>`;
@@ -124,29 +125,52 @@ function renderCombo() {
   host.innerHTML = svgEl(W, H, o) + '<div class="combolegend"><span><i class="ln"></i>จำนวนชิ้นงาน (ชิ้น)</span><span><i class="sq"></i>ยอดเงินคงค้าง (บาท)</span></div>';
 }
 
+const TIERS = [
+  { key: 'ok', label: 'ปกติ', range: '1-4 วัน', groups: ['1-4'], icon: 'check' },
+  { key: 'warn', label: 'เฝ้าระวัง / เร่งส่งคืน', range: '5-7 วัน', groups: ['5', '6-7'], icon: 'eye' },
+  { key: 'crit', label: 'วิกฤต', range: '8-15 วัน', groups: ['8-14', '15'], icon: 'flame' }
+];
 function renderDonut() {
   const s = view.ret, host = $('retDonut');
   if (!s) { host.innerHTML = '<div class="empty small">ยังไม่มีข้อมูล Return</div>'; $('retDonutSub').textContent = ''; return; }
   const ok = s.groups.filter(g => !g.missing && !g.invalid);
   const total = ok.reduce((t, g) => t + g.qty, 0);
   const crit = ok.filter(g => CRITICAL.includes(g.group)).reduce((t, g) => t + g.qty, 0);
-  $('retDonutSub').innerHTML = `รวมทั้งหมด ${fmtInt(total)} ชิ้น (กลุ่มวิกฤต 8-15 วัน รวม ${fmtInt(crit)} ชิ้น) · ${timeNote(s)}`;
-  const r = 78, C = 2 * Math.PI * r;
-  let off = 0, segs = `<circle cx="110" cy="110" r="${r}" fill="none" stroke="#eef1f6" stroke-width="32"/>`;
-  if (total > 0) for (const g of ok) {
-    if (!g.qty) continue;
-    const len = (g.qty / total) * C, st = GROUP_STYLE.return[g.group];
-    segs += `<circle cx="110" cy="110" r="${r}" fill="none" stroke="${st.c}" stroke-width="32" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 110 110)"><title>${esc(groupLabel(g.group))}: ${fmtInt(g.qty)} ชิ้น (${pct2((g.qty / total) * 100)})</title></circle>`;
-    off += len;
-  }
-  segs += `<text x="110" y="92" text-anchor="middle" class="dnl">ยอดรวม</text><text x="110" y="122" text-anchor="middle" class="dnv">${fmtInt(total)}</text><text x="110" y="142" text-anchor="middle" class="dnl">ชิ้น</text>`;
-  const legend = s.groups.map(g => {
-    const st = GROUP_STYLE.return[g.group];
-    const v = g.missing ? '<span class="t-none">ไม่มีข้อมูล</span>' : g.invalid ? '<span class="t-up">ไม่ถูกต้อง</span>'
-      : `<b class="${CRITICAL.includes(g.group) && g.qty > 0 ? 't-up' : ''}">${fmtInt(g.qty)}</b> <small>(${total ? pct2((g.qty / total) * 100) : '0.00%'})</small>`;
-    return `<li><i style="background:${st.c}"></i><span>${esc(groupLabel(g.group))} <em>(${st.word})</em></span><span class="lv">${v}</span></li>`;
+  const share = q => (total ? (q / total) * 100 : 0);
+  $('retDonutSub').innerHTML = `รวมทั้งหมด ${fmtInt(total)} ชิ้น · ${timeNote(s)}`;
+  // Arcs: slices under 1.5% are widened so every non-zero group stays visible; numbers always show real values.
+  const r = 80, C = 2 * Math.PI * r, minLen = C * 0.015, live = ok.filter(g => g.qty > 0);
+  const raw = live.map(g => (g.qty / (total || 1)) * C);
+  const small = raw.map(l => l < minLen);
+  const bigSum = raw.reduce((t, l, i) => t + (small[i] ? 0 : l), 0);
+  const rest = C - small.filter(Boolean).length * minLen;
+  const lens = raw.map((l, i) => (small[i] ? minLen : bigSum ? (l / bigSum) * rest : l));
+  const widened = small.some(Boolean) && live.length > 1;
+  const gap = live.length > 1 ? 2 : 0;
+  let off = 0, segs = `<circle cx="110" cy="110" r="${r}" fill="none" stroke="#eef1f6" stroke-width="30"/>`;
+  live.forEach((g, i) => {
+    const st = GROUP_STYLE.return[g.group], len = Math.max(lens[i] - gap, 1);
+    segs += `<circle cx="110" cy="110" r="${r}" fill="none" stroke="${st.c}" stroke-width="30" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 110 110)"><title>${esc(groupLabel(g.group))}: ${fmtInt(g.qty)} ชิ้น (${pct2(share(g.qty))})</title></circle>`;
+    off += lens[i];
+  });
+  segs += `<text x="110" y="96" text-anchor="middle" class="dnl">ยอดรวม</text><text x="110" y="124" text-anchor="middle" class="dnv">${fmtInt(total)}</text><text x="110" y="144" text-anchor="middle" class="dnl">ชิ้น</text>`;
+  const tiers = TIERS.map(t => {
+    const gs = s.groups.filter(g => t.groups.includes(g.group));
+    const have = gs.filter(g => !g.missing && !g.invalid);
+    const q = have.reduce((x, g) => x + g.qty, 0);
+    const none = !have.length;
+    const cls = t.key === 'ok' ? 'ok' : q > 0 ? t.key : 'good';
+    return `<div class="dtier ${none ? 'none' : cls}"><span class="dti">${ic(q === 0 && !none && t.key !== 'ok' ? 'check' : t.icon)}</span><div><div class="dtl">${t.label} <em>${t.range}</em></div><div class="dtv">${none ? '—' : fmtInt(q)}<small>${none ? 'ไม่มีข้อมูล' : 'ชิ้น · ' + pct2(share(q))}</small></div></div></div>`;
   }).join('');
-  host.innerHTML = `<div class="donut">${svgEl(220, 220, segs)}<ul class="dlegend">${legend}</ul></div>`;
+  const rows = s.groups.map(g => {
+    const st = GROUP_STYLE.return[g.group], p = share(g.qty);
+    const bad = g.missing || g.invalid;
+    const v = g.missing ? '<span class="t-none">ไม่มีข้อมูล</span>' : g.invalid ? '<span class="t-up">ไม่ถูกต้อง</span>'
+      : `<b class="${CRITICAL.includes(g.group) && g.qty > 0 ? 't-up' : ''}">${fmtInt(g.qty)}</b><small>${pct2(p)}</small>`;
+    return `<li style="--c:${st.c}"><span class="dgi">${ic(st.ic)}</span><span class="dgl">${esc(groupLabel(g.group))}<em>${st.word}</em></span><span class="dbar"><i style="width:${bad || !g.qty ? 0 : Math.max(p, 0.8)}%"></i></span><span class="lv">${v}</span></li>`;
+  }).join('');
+  host.innerHTML = `<div class="dwrap"><div class="dtop"><div class="dchart">${svgEl(220, 220, segs)}</div><div class="dtiers">${tiers}</div></div>
+    <ul class="dlegend2">${rows}</ul>${widened ? '<p class="dnote">* ช่วงที่มีสัดส่วนน้อยกว่า 1.5% ขยายส่วนโค้งให้มองเห็นได้ ตัวเลขและแถบด้านล่างเป็นสัดส่วนจริง</p>' : ''}</div>`;
 }
 
 /* ---------- COD Top 15 table ---------- */
