@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "parcel-insight-secure",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-21",
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "parcel-insight", "database_id": "1b586e14-fcff-4454-9fff-dd102a763e1e" }
+  ]
+}
+
+
+
