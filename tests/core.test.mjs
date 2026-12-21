@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildPoints, trendRows, daySummary, comparePoints, summarize, extractRecords, parseQuantity, thaiDate, bangkokNow,
-  officeComparison, scopeUploads, normalizeGroup, minutesFrom, timeLabel
+  officeComparison, scopeUploads, normalizeGroup, minutesFrom, timeLabel, groupSnapshot, mergeOffices
 } from '../public/js/core.mjs';
 
 const D = '2026-12-21';
@@ -195,4 +195,32 @@ test('Thai date, Bangkok clock and legacy group names', () => {
   assert.equal(normalizeGroup('cod', 'คงค้าง 2-4 วัน'), '2-4');
   assert.equal(normalizeGroup('return', 'คงค้าง 8-14 วัน'), '8-14');
   assert.equal(normalizeGroup('return', 'อื่นๆ'), '');
+});
+
+test('groupSnapshot: latest time per category, groups at that time only, money kept separate', () => {
+  const cod = (time, group, qty, amount, offices = []) => up(time, qty, { category: 'cod', group, totalAmount: amount, offices });
+  const list = [
+    cod('09:00', '1', 50, 1000.5), cod('09:00', '2-4', 20, 400),
+    cod('16:30', '1', 30, 600.25, [{ code: 'T1', name: 'A', qty: 20, amount: 400.25 }, { code: 'T2', name: 'B', qty: 10, amount: 200 }]),
+    cod('16:30', '2-4', 10, 300, [{ code: 'T1', name: 'A', qty: 10, amount: 300 }]),
+    cod('16:30', '5', 0, 0),
+    up('16:45', 99) // return, other category
+  ];
+  const s = groupSnapshot(list, 'cod');
+  assert.equal(s.dataAt, `${D}T16:30`);
+  assert.equal(s.totalQty, 40);
+  assert.equal(s.totalAmount, 900.25);
+  assert.equal(s.complete, true);
+  assert.deepEqual(s.groups.map(g => g.qty), [30, 10, 0]);
+  const at9 = groupSnapshot(list, 'cod', `${D}T12:00`);
+  assert.equal(at9.dataAt, `${D}T09:00`);
+  assert.equal(at9.totalQty, 70);
+  assert.deepEqual(at9.missing, ['5']);
+  assert.equal(at9.complete, false);
+  const m = mergeOffices(s.groups).sort((a, b) => b.amount - a.amount);
+  assert.deepEqual(m.map(o => [o.code, o.qty, o.amount]), [['T1', 30, 700.25], ['T2', 10, 200]]);
+  assert.equal(groupSnapshot(list, 'movement'), null);
+  const bad = groupSnapshot([up('10:00', null, { group: '5' }), up('10:00', 7)], 'return');
+  assert.deepEqual(bad.invalid, ['5']);
+  assert.equal(bad.totalQty, 7);
 });

@@ -359,3 +359,45 @@ export function officeComparison(point, base, cmp) {
   const gone = canCompare ? [...prev.values()].filter(o => !cur.has(o.code)).map(o => ({ ...o, baseQty: o.qty, status: 'gone' })) : [];
   return { rows, gone, canCompare };
 }
+
+/* ---------- aging-group snapshot (COD / Return breakdown) ---------- */
+// Latest data time of one category (at or before `at`), with one entry per aging group at that exact time.
+// Groups are disjoint buckets of the same moment, so they may be added together; different times never are.
+export function groupSnapshot(uploads, category, at = '') {
+  const def = CATEGORIES[category];
+  if (!def) return null;
+  const list = (uploads || []).filter(u => u.category === category && (!at || u.dataAt <= at));
+  if (!list.length) return null;
+  const dataAt = list.map(u => u.dataAt).sort().pop();
+  const atTime = list.filter(u => u.dataAt === dataAt);
+  const groups = def.groups.map(g => {
+    const u = atTime.find(x => x.group === g) || null;
+    return { group: g, upload: u, missing: !u, invalid: !!u && u.totalQty == null, qty: u ? u.totalQty : null, amount: u ? u.totalAmount : null, offices: u ? u.offices || [] : [] };
+  });
+  const ok = groups.filter(g => !g.missing && !g.invalid);
+  const round2 = v => Math.round(v * 100) / 100;
+  return {
+    category, dataAt, groups,
+    totalQty: ok.length ? ok.reduce((s, g) => s + g.qty, 0) : null,
+    totalAmount: def.money && ok.length && ok.every(g => g.amount != null) ? round2(ok.reduce((s, g) => s + g.amount, 0)) : null,
+    complete: ok.length === groups.length,
+    missing: groups.filter(g => g.missing).map(g => g.group),
+    invalid: groups.filter(g => g.invalid).map(g => g.group)
+  };
+}
+
+// Offices of the chosen groups of a snapshot, summed by office code (same time, different aging buckets).
+export function mergeOffices(groups) {
+  const m = new Map();
+  for (const g of groups) {
+    if (g.missing || g.invalid) continue;
+    for (const o of g.offices) {
+      const x = m.get(o.code) || { code: o.code, name: o.name, qty: 0, amount: null };
+      x.qty += o.qty;
+      if (o.amount != null) x.amount = Math.round(((x.amount || 0) + o.amount) * 100) / 100;
+      if (!x.name) x.name = o.name;
+      m.set(o.code, x);
+    }
+  }
+  return [...m.values()];
+}

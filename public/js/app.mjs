@@ -4,6 +4,7 @@ import {
   scopeUploads, buildPoints, trendRows, daySummary, officeComparison, comparePoints, comboOf
 } from './core.mjs';
 import { renderLineChart, changeText } from './chart.mjs';
+import { renderBreakdown, initBreakdown } from './breakdown.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -98,6 +99,7 @@ function render() {
   renderSelectors(points);
   const rows = trendRows(points, state.mode, state.customBase || points[0]?.dataAt || '');
   renderKpis(points);
+  renderBreakdown({ uploads: state.uploads, category: state.category, viewAt: state.viewAt, date: state.date });
   renderChart();
   renderTrend(rows);
   renderOffices(points, rows);
@@ -588,6 +590,7 @@ function initUpload() {
 /* ---------- boot ---------- */
 function init() {
   tick(); setInterval(tick, 15000);
+  initBreakdown(csvDownload);
   document.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => setCategory(b.dataset.cat)));
   $('viewDate').addEventListener('change', e => setDate(e.target.value));
   $('prevDay').onclick = () => setDate(addDays(state.date, -1));

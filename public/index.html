@@ -78,6 +78,28 @@
     <section class="kpis" id="kpis" aria-label="ตัวชี้วัดหลัก"></section>
     <div class="kpinote" id="kpiNote"></div>
 
+    <section class="bdgrid" id="breakdown" aria-label="สรุปตามช่วงวันคงค้าง">
+      <article class="card bdcard cod" id="codCard"></article>
+      <article class="card bdcard ret" id="retCard"></article>
+      <article class="card panel" id="codChartCard">
+        <div class="panelhead"><div><h2>เปรียบเทียบ COD ค้างส่งเงินตามช่วงวัน</h2><p class="sub" id="codChartSub"></p></div><span class="bdpill cod">2 แกน</span></div>
+        <div class="combowrap" id="codCombo"></div>
+      </article>
+      <article class="card panel" id="retDonutCard">
+        <div class="panelhead"><div><h2>สัดส่วน RETURN นำจ่ายไม่สำเร็จตามช่วงวัน</h2><p class="sub" id="retDonutSub"></p></div><span class="bdpill ret">สัดส่วน</span></div>
+        <div id="retDonut"></div>
+      </article>
+    </section>
+
+    <section class="card hidden" id="codTopCard">
+      <div class="tablehead">
+        <div><h2 id="codTopTitle"></h2><p class="sub" id="codTopSub"></p></div>
+        <div class="tools"><input class="search" id="codTopSearch" placeholder="ค้นหารหัส หรือ ชื่อที่ทำการ..." aria-label="ค้นหาที่ทำการ COD"><button class="btn ghost small" id="codTopCsv">CSV</button></div>
+      </div>
+      <div class="topgroups"><span class="sub">ช่วงวันคงค้าง:</span><div class="chips" id="codTopGroups"></div></div>
+      <div class="scroll tall"><table class="table toptable" id="codTopTable"></table></div>
+    </section>
+
     <section class="grid2">
       <article class="card panel chartpanel">
         <div class="panelhead">
