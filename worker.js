@@ -28,10 +28,14 @@ const SCHEMA = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_report_uploads_date ON report_uploads(report_date, data_at)`
 ];
-let schemaReady = null;
+const schemaReady = new WeakMap();
 function ensureSchema(env) {
-  if (!schemaReady) schemaReady = env.DB.batch(SCHEMA.map(s => env.DB.prepare(s))).catch(e => { schemaReady = null; throw e; });
-  return schemaReady;
+  let p = schemaReady.get(env.DB);
+  if (!p) {
+    p = env.DB.batch(SCHEMA.map(s => env.DB.prepare(s))).catch(e => { schemaReady.delete(env.DB); throw e; });
+    schemaReady.set(env.DB, p);
+  }
+  return p;
 }
 
 export default {
@@ -88,6 +92,8 @@ async function sign(data, secret) {
   return encBytes(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(data))));
 }
 function same(a, b) { if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
+// Username is not secret: defaults to 'admin' when ADMIN_USERNAME is not set. Password and session secret stay required.
+const adminUser = env => String(env.ADMIN_USERNAME || 'admin');
 async function sessionToken(username, env) { const payload = encBytes(new TextEncoder().encode(JSON.stringify({ u: username, exp: Date.now() + 12 * 60 * 60 * 1000 }))); return `${payload}.${await sign(payload, env.SESSION_SECRET)}`; }
 async function isAdmin(request, env) {
   const cookie = request.headers.get('Cookie') || '';
@@ -95,10 +101,10 @@ async function isAdmin(request, env) {
   if (!m || !env.SESSION_SECRET) return false;
   const parts = m[1].split('.');
   if (parts.length !== 2 || !same(await sign(parts[0], env.SESSION_SECRET), parts[1])) return false;
-  try { const p = JSON.parse(new TextDecoder().decode(decBytes(parts[0]))); return p.u === env.ADMIN_USERNAME && Number(p.exp) > Date.now(); } catch { return false; }
+  try { const p = JSON.parse(new TextDecoder().decode(decBytes(parts[0]))); return p.u === adminUser(env) && Number(p.exp) > Date.now(); } catch { return false; }
 }
 async function login(request, env) {
-  if (!env.ADMIN_USERNAME || !env.ADMIN_PASSWORD || !env.SESSION_SECRET) return json({ error: 'ระบบผู้ดูแลยังตั้งค่าไม่ครบ: ต้องตั้ง Secrets ' + ['ADMIN_USERNAME', 'ADMIN_PASSWORD', 'SESSION_SECRET'].filter(k => !env[k]).join(', ') + ' ใน Cloudflare (Workers → parcel-insight-secure → Settings → Variables and Secrets)' }, 503);
+  if (!env.ADMIN_PASSWORD || !env.SESSION_SECRET) return json({ error: 'ระบบผู้ดูแลยังตั้งค่าไม่ครบ: ต้องตั้ง Secrets ' + ['ADMIN_PASSWORD', 'SESSION_SECRET'].filter(k => !env[k]).join(', ') + ' ใน Cloudflare (Workers → parcel-insight-secure → Settings → Variables and Secrets)' }, 503);
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
   const ipKey = encBytes(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ip))));
   const now = Date.now(), windowStart = now - 15 * 60 * 1000;
@@ -106,13 +112,13 @@ async function login(request, env) {
   if (attempts && attempts.start > windowStart && attempts.failed >= 10) return json({ error: 'ลองเข้าสู่ระบบหลายครั้งเกินไป กรุณารอ 15 นาที' }, 429);
   let data;
   try { data = await request.json(); } catch { return json({ error: 'ข้อมูลเข้าสู่ระบบไม่ถูกต้อง' }, 400); }
-  if (!same(String(data.username || ''), env.ADMIN_USERNAME) || !same(String(data.password || ''), env.ADMIN_PASSWORD)) {
+  if (!same(String(data.username || ''), adminUser(env)) || !same(String(data.password || ''), env.ADMIN_PASSWORD)) {
     const failed = attempts && attempts.start > windowStart ? attempts.failed + 1 : 1;
     await env.DB.prepare('INSERT INTO auth_attempts (ip_key, window_start, failed_count) VALUES (?, ?, ?) ON CONFLICT(ip_key) DO UPDATE SET window_start = excluded.window_start, failed_count = excluded.failed_count').bind(ipKey, attempts && attempts.start > windowStart ? attempts.start : now, failed).run();
     return json({ error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' }, 401);
   }
   await env.DB.prepare('DELETE FROM auth_attempts WHERE ip_key = ?').bind(ipKey).run();
-  const token = await sessionToken(env.ADMIN_USERNAME, env);
+  const token = await sessionToken(adminUser(env), env);
   return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Set-Cookie': `__Host-parcel_session=${token}; Path=/; Max-Age=43200; HttpOnly; Secure; SameSite=Strict` } });
 }
 
@@ -214,7 +220,7 @@ async function saveUpload(request, env) {
   if (existing && !replace) return json({ error: 'มีชุดข้อมูลที่ตรงกันอยู่แล้ว', existing: uploadFromRow(existing) }, 409);
 
   const uploadedAt = new Date().toISOString();
-  const args = [category, group, reportDate, dataAt, uploadedAt, String(input.fileName || '').slice(0, 200), mode, sum.totalQty, sum.totalAmount, sum.rowCount, sum.offices.length, JSON.stringify(sum.warnings.slice(0, 50)), JSON.stringify(sum.offices), env.ADMIN_USERNAME || 'admin'];
+  const args = [category, group, reportDate, dataAt, uploadedAt, String(input.fileName || '').slice(0, 200), mode, sum.totalQty, sum.totalAmount, sum.rowCount, sum.offices.length, JSON.stringify(sum.warnings.slice(0, 50)), JSON.stringify(sum.offices), adminUser(env)];
   await env.DB.prepare(`INSERT INTO report_uploads (category, aging_group, report_date, data_at, uploaded_at, file_name, count_mode, total_qty, total_amount, row_count, office_count, warnings_json, offices_json, updated_by)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(category, aging_group, report_date, data_at) DO UPDATE SET uploaded_at=excluded.uploaded_at, file_name=excluded.file_name, count_mode=excluded.count_mode,

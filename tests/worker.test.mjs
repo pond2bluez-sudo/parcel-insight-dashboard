@@ -31,6 +31,19 @@ test('login', async () => {
   assert.equal((await call('session')).data.admin, true);
 });
 
+test('username defaults to admin when ADMIN_USERNAME is unset; password still required', async () => {
+  const env2 = { DB: createD1(':memory:'), ADMIN_PASSWORD: 'pw-test-only', SESSION_SECRET: 'y'.repeat(40) };
+  const login = (u, p) => worker.fetch(new Request('https://t.local/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '127.0.0.9' }, body: JSON.stringify({ username: u, password: p }) }), env2);
+  assert.equal((await login('admin', 'wrong')).status, 401);
+  const ok = await login('admin', 'pw-test-only');
+  assert.equal(ok.status, 200);
+  const c = ok.headers.get('Set-Cookie').split(';')[0];
+  const s = await worker.fetch(new Request('https://t.local/api/session', { headers: { Cookie: c } }), env2);
+  assert.equal((await s.json()).admin, true);
+  const none = await worker.fetch(new Request('https://t.local/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"username":"admin","password":"x"}' }), { DB: env2.DB });
+  assert.equal(none.status, 503);
+});
+
 test('spec day: five uploads at uneven minutes, stored and returned to the minute', async () => {
   for (const [t, q] of [['16:30', 4500], ['09:00', 10000], ['10:00', 9000], ['15:00', 6000], ['13:00', 7500]]) {
     const r = await call('upload', { category: 'return', group: '1-4', reportDate: D, dataAt: `${D}T${t}`, fileName: 'synthetic.xlsx', records: rec(q) });
