@@ -96,22 +96,22 @@
         <div class="panelhead"><div><h2>สัดส่วน RETURN นำจ่ายไม่สำเร็จตามช่วงวัน</h2><p class="sub" id="retDonutSub"></p></div><span class="bdpill ret">สัดส่วน</span></div>
         <div id="retDonut"></div>
       </article>
+      <article class="card hidden" id="codTopCard">
+        <div class="tablehead">
+          <div><h2 id="codTopTitle"></h2><p class="sub" id="codTopSub"></p></div>
+          <div class="tools"><input class="search" id="codTopSearch" placeholder="ค้นหารหัส หรือ ชื่อที่ทำการ..." aria-label="ค้นหาที่ทำการ COD"><button class="btn ghost small" id="codTopCsv">CSV</button></div>
+        </div>
+        <div class="topgroups"><span class="sub">ช่วงวันคงค้าง:</span><div class="chips" id="codTopGroups"></div></div>
+        <div class="scroll tall"><table class="table toptable" id="codTopTable"></table></div>
+      </article>
     </section>
 
     <section class="kpis" id="kpis" aria-label="ตัวชี้วัดหลัก"></section>
     <div class="kpinote" id="kpiNote"></div>
 
-    <section class="card hidden" id="codTopCard">
-      <div class="tablehead">
-        <div><h2 id="codTopTitle"></h2><p class="sub" id="codTopSub"></p></div>
-        <div class="tools"><input class="search" id="codTopSearch" placeholder="ค้นหารหัส หรือ ชื่อที่ทำการ..." aria-label="ค้นหาที่ทำการ COD"><button class="btn ghost small" id="codTopCsv">CSV</button></div>
-      </div>
-      <div class="topgroups"><span class="sub">ช่วงวันคงค้าง:</span><div class="chips" id="codTopGroups"></div></div>
-      <div class="scroll tall"><table class="table toptable" id="codTopTable"></table></div>
-    </section>
 
 
-    <section class="grid2">
+    <section class="grid2" id="trendGrid">
       <article class="card panel chartpanel">
         <div class="panelhead">
           <div><h2>แนวโน้มงานคงค้างตามเวลาอัปโหลดจริง</h2><p class="sub" id="chartSub">แกนเวลาใช้ระยะห่างจริงระหว่างการอัปโหลด</p></div>
@@ -119,7 +119,7 @@
         <div class="legend" id="legend"></div>
         <div class="chartwrap" id="lineChart"></div>
       </article>
-      <article class="card panel">
+      <article class="card panel" id="topCard">
         <div class="panelhead"><div><h2>Top 10 ที่ทำการคงค้าง</h2><p class="sub" id="topSub">—</p></div></div>
         <div id="topChart" class="bars"></div>
         <div id="goneNote" class="footnote"></div>

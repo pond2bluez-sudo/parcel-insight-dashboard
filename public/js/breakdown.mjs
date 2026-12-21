@@ -34,6 +34,11 @@ export function renderBreakdown({ uploads, category, viewAt, date }) {
   ['codCard', 'retCard', 'codChartCard', 'retDonutCard', 'codTopCard'].forEach(id => $(id).classList.toggle('hidden', !show.includes(id)));
   $('breakdown').classList.toggle('hidden', !show.length);
   $('breakdown').classList.toggle('one', category !== 'all');
+  // Return page: Top 10 offices sits next to the Return donut; elsewhere it stays beside the trend chart.
+  const topCard = $('topCard'), home = $('trendGrid');
+  if (category === 'return') { if (topCard.parentElement !== $('breakdown')) $('breakdown').appendChild(topCard); }
+  else if (topCard.parentElement !== home) home.appendChild(topCard);
+  home.classList.toggle('solo', category === 'return');
   if (show.includes('codCard')) $('codCard').innerHTML = codCard(view.cod);
   if (show.includes('retCard')) $('retCard').innerHTML = retCard(view.ret);
   if (show.includes('codChartCard')) renderCombo();

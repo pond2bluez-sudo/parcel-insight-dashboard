@@ -154,7 +154,22 @@ button, input, select { font: inherit; color: inherit; }
 
 /* COD / Return breakdown */
 .bdgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.bdgrid.one { grid-template-columns: minmax(0, 1fr); }
+/* category pages: summary card full width, then chart + table side by side */
+.bdgrid.one > .bdcard { grid-column: 1 / -1; }
+.bdgrid:not(.one) > #codTopCard { grid-column: 1 / -1; }
+.bdgrid > #codTopCard, .bdgrid > #topCard { display: flex; flex-direction: column; min-width: 0; }
+.bdgrid > #codTopCard.hidden { display: none; }
+.bdgrid.one > #codTopCard .scroll { flex: 1; max-height: 470px; }
+.bdgrid.one > #codTopCard .tablehead { padding-bottom: 8px; }
+.bdgrid.one > #codTopCard .search { width: 200px; }
+.bdgrid.one .toptable .mini { width: 100%; max-width: 120px; }
+.bdgrid.one .toptable { font-size: 12px; }
+.bdgrid.one .toptable td, .bdgrid.one .toptable th { padding: 10px 7px; }
+.bdgrid.one .toptable td.nmcell { min-width: 110px; white-space: normal; }
+.bdgrid.one .toptable td.mono { font-size: 11.5px; }
+.bdgrid.one .toptable th { white-space: nowrap; font-size: 11px; }
+.bdgrid.one .toptable .rank { min-width: 22px; height: 22px; font-size: 11px; }
+.grid2.solo { grid-template-columns: minmax(0, 1fr); }
 .bdcard { padding: 18px 20px; border-top: 4px solid var(--navy-800); }
 .bdcard.ret { border-top-color: var(--post-red); }
 .bdhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
