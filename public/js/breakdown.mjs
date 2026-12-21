@@ -91,7 +91,7 @@ function renderCombo() {
   const W = Math.max(320, Math.round(host.clientWidth || 560)), H = 300, m = { l: 62, r: 52, t: 26, b: 58 };
   const pw = W - m.l - m.r, ph = H - m.t - m.b, narrow = W < 480;
   const gs = s.groups, band = pw / gs.length, bw = Math.min(72, band * 0.5);
-  const maxA = niceMax(Math.max(0, ...gs.map(g => g.amount || 0))), maxQ = niceMax(Math.max(0, ...gs.map(g => g.qty || 0)));
+  const maxA = niceMax(Math.max(0, ...gs.map(g => g.amount || 0))), maxQ = niceMax(Math.max(5, ...gs.map(g => g.qty || 0)));
   const YA = v => m.t + ph - (v / maxA) * ph, YQ = v => m.t + ph - (v / maxQ) * ph, X = i => m.l + band * i + band / 2;
   let o = '';
   for (let i = 0; i <= 5; i++) {
