@@ -51,6 +51,7 @@
         </div>
         <div class="fsctl" role="group" aria-label="ขนาดตัวอักษร"><button type="button" id="fsMinus" title="ลดขนาดตัวอักษร" aria-label="ลดขนาดตัวอักษร">ก−</button><span id="fsLabel" aria-live="polite">100%</span><button type="button" id="fsPlus" title="เพิ่มขนาดตัวอักษร" aria-label="เพิ่มขนาดตัวอักษร">ก+</button></div>
         <button class="btn ghost themebtn" id="themeBtn" type="button" title="สลับโหมดสว่าง / มืด" aria-label="สลับโหมดสว่าง / มืด"><i class="tmoon" data-ic="moon"></i><i class="tsun" data-ic="sun"></i><span class="hide-sm tlabel"></span></button>
+        <button class="btn ghost" id="capBtn" type="button" title="บันทึกหน้านี้เป็นรูปภาพ PNG" aria-label="บันทึกหน้านี้เป็นรูปภาพ"><i data-ic="camera"></i><span class="hide-sm">บันทึกภาพ</span></button>
         <button class="btn ghost" id="printBtn" title="พิมพ์ หรือบันทึกเป็น PDF"><i data-ic="print"></i><span class="hide-sm">พิมพ์ / PDF</span></button>
         <button class="btn ghost" id="reloadBtn" title="โหลดข้อมูลใหม่"><i data-ic="refresh"></i><span class="hide-sm">โหลดใหม่</span></button>
         <button class="btn primary" id="adminBtn">เข้าสู่ระบบผู้ดูแล</button>
@@ -204,6 +205,15 @@
     <div class="error" id="loginError"></div>
     <div class="modalactions"><button class="btn ghost" type="button" id="loginCancel">ยกเลิก</button><button class="btn primary" type="submit">เข้าสู่ระบบ</button></div>
   </form>
+</div>
+<div class="modalback" id="capBack">
+  <div class="modal capmodal" role="dialog" aria-modal="true" aria-labelledby="capTitle">
+    <h2 id="capTitle">บันทึกหน้าจอเป็นรูปภาพ</h2>
+    <div class="capopts"><div class="field"><label for="capScope">ส่วนที่ต้องการ</label><select id="capScope"></select></div></div>
+    <div class="cappreview" id="capPreview" aria-live="polite"></div>
+    <p class="sub" id="capInfo"></p>
+    <div class="modalactions"><button class="btn ghost" type="button" id="capClose">ปิด</button><button class="btn ghost" type="button" id="capCopy"><i data-ic="copy"></i>คัดลอกภาพ</button><button class="btn primary" type="button" id="capSave"><i data-ic="download"></i>ดาวน์โหลด PNG</button></div>
+  </div>
 </div>
 <div class="tooltip hidden" id="tooltip" role="tooltip"></div>
 <div class="toast hidden" id="toast" role="status"></div>

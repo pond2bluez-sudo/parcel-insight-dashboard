@@ -3,6 +3,7 @@
 import { groupLabel, timeLabel, thaiDate, fmtInt, fmtMoney, groupSnapshot, mergeOffices } from './core.mjs';
 import { ic } from './icons.mjs';
 import { tc, fsk } from './theme.mjs';
+import { fillHeight } from './chart.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -18,7 +19,7 @@ export const GROUP_STYLE = {
     '1-4': { get c() { return tc('#1e3a8a', '#6d8dff'); }, tone: 'blue', word: 'ปกติ', ic: 'check' },
     '5': { c: '#f59e0b', tone: 'amber', word: 'เฝ้าระวัง', ic: 'eye' },
     '6-7': { c: '#f97316', tone: 'orange', word: 'เร่งส่งคืน', ic: 'hourglass' },
-    '8-14': { get c() { return tc('#dc2626', '#ff6b61'); }, tone: 'red', word: 'เกินกำหนด', ic: 'alert' },
+    '8-14': { c: '#dc2626', tone: 'red', word: 'เกินกำหนด', ic: 'alert' },
     '15': { get c() { return tc('#7f1d1d', '#fb7185'); }, tone: 'crit', word: 'วิกฤตสูงสุด', ic: 'flame' }
   }
 };
@@ -43,9 +44,9 @@ export function renderBreakdown({ uploads, category, viewAt, date }) {
   home.classList.toggle('solo', category === 'return');
   if (show.includes('codCard')) $('codCard').innerHTML = codCard(view.cod);
   if (show.includes('retCard')) $('retCard').innerHTML = retCard(view.ret);
-  if (show.includes('codChartCard')) renderCombo();
   if (show.includes('retDonutCard')) renderDonut();
   if (show.includes('codTopCard')) renderTop();
+  if (show.includes('codChartCard')) renderCombo(); // last: it fills the height its neighbour gives the row
 }
 
 const timeNote = s => `ข้อมูล ณ ${timeLabel(s.dataAt, view.date)} น.${s.complete ? '' : ` · <span class="t-up">ไม่ครบ: ${[...s.missing.map(g => groupLabel(g) + ' (ไม่มีไฟล์)'), ...s.invalid.map(g => groupLabel(g) + ' (จำนวนไม่ถูกต้อง)')].join(', ')} — ยอดรวมเฉพาะช่วงที่มีข้อมูล</span>`}`;
@@ -95,8 +96,8 @@ function renderCombo() {
   const s = view.cod, host = $('codCombo');
   if (!s) { host.innerHTML = '<div class="empty small">ยังไม่มีข้อมูล COD</div>'; $('codChartSub').textContent = ''; return; }
   $('codChartSub').innerHTML = `แกนซ้าย: ยอดเงินคงค้าง (บาท) | แกนขวา: จำนวนชิ้นงาน (ชิ้น) · ${timeNote(s)}`;
-  const W = Math.max(320, Math.round(host.clientWidth || 560)), k = fsk() * 1.2, H = Math.round((W < 440 ? 220 : 285) + 58 * k), m = { l: Math.round(60 * k), r: Math.round(50 * k), t: 28, b: Math.round(50 * k) };
-  const pw = W - m.l - m.r, ph = H - m.t - m.b, narrow = W < 370 * k;
+  const W = Math.max(320, Math.round(host.clientWidth || 560)), k = fsk(), H = fillHeight(host, Math.round(242 + 58 * k), 30 * k), m = { l: Math.round(62 * k), r: Math.round(52 * k), t: 26, b: Math.round(58 * k) };
+  const pw = W - m.l - m.r, ph = H - m.t - m.b, narrow = W < 480 * k;
   const gs = s.groups, band = pw / gs.length, bw = Math.min(72, band * 0.5);
   const maxA = niceMax(Math.max(0, ...gs.map(g => g.amount || 0))), maxQ = niceMax(Math.max(5, ...gs.map(g => g.qty || 0)));
   const YA = v => m.t + ph - (v / maxA) * ph, YQ = v => m.t + ph - (v / maxQ) * ph, X = i => m.l + band * i + band / 2;
@@ -107,11 +108,11 @@ function renderCombo() {
     o += `<text x="${m.l - 8}" y="${y + 4}" text-anchor="end" class="ax">${kfmt((maxA * i) / 5)}</text>`;
     o += `<text x="${W - m.r + 8}" y="${y + 4}" class="ax">${fmtInt(Math.round((maxQ * i) / 5))}</text>`;
   }
-  o += `<text transform="translate(${12 * k} ${m.t + ph / 2}) rotate(-90)" text-anchor="middle" class="axt navy">บาท</text>`;
-  o += `<text transform="translate(${W - 15 * k} ${m.t + ph / 2}) rotate(90)" text-anchor="middle" class="axt red">ชิ้น</text>`;
+  o += `<text transform="translate(${14 * k} ${m.t + ph / 2}) rotate(-90)" text-anchor="middle" class="axt navy">บาท</text>`;
+  o += `<text transform="translate(${W - 13 * k} ${m.t + ph / 2}) rotate(90)" text-anchor="middle" class="axt red">ชิ้น</text>`;
   gs.forEach((g, i) => {
     const st = GROUP_STYLE.cod[g.group];
-    o += `<text x="${X(i)}" y="${H - m.b + 19 * k}" text-anchor="middle" class="axl">${esc(narrow ? groupLabel(g.group) : st.word)}</text>`;
+    o += `<text x="${X(i)}" y="${H - m.b + 20 * k}" text-anchor="middle" class="axl">${esc(narrow ? groupLabel(g.group) : st.word)}</text>`;
     if (!g.missing && !g.invalid && g.amount != null) o += `<text x="${X(i)}" y="${H - m.b + 38 * k}" text-anchor="middle" class="barval${narrow ? ' sm' : ''}" fill="${st.c}">${narrow ? fmtInt(Math.round(g.amount)) : fmtMoney(g.amount) + ' บาท'}</text>`;
     if (g.missing || g.invalid || g.amount == null) { o += `<text x="${X(i)}" y="${m.t + ph - 8}" text-anchor="middle" class="ax">ไม่มีข้อมูล</text>`; return; }
     const y = YA(g.amount), h = m.t + ph - y;

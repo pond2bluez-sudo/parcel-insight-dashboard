@@ -27,9 +27,9 @@ export function initTheme(onChange) {
 
 // Text size: CSS reads data-fs; charts ask fsk() because their margins are computed in JS.
 const FS_KEY = 'qms-fs';
-export const FS_STEPS = [['sm', .88, '88%'], ['md', 1, '100%'], ['lg', 1.15, '115%'], ['xl', 1.3, '130%']];
+export const FS_STEPS = [['sm', .9, '90%'], ['md', 1, '100%'], ['lg', 1.15, '115%'], ['xl', 1.3, '130%'], ['xxl', 1.5, '150%']];
 const fsIndex = () => { const i = FS_STEPS.findIndex(s => s[0] === root.dataset.fs); return i < 0 ? 1 : i; };
-export const fsk = () => (root.dataset.fs === 'print' ? .8 : FS_STEPS[fsIndex()][1]);
+export const fsk = () => FS_STEPS[fsIndex()][1];
 export function initFontSize({ minus, plus, label }, onChange) {
   let stored = null;
   try { stored = localStorage.getItem(FS_KEY); } catch { /* private mode */ }
@@ -45,9 +45,9 @@ export function initFontSize({ minus, plus, label }, onChange) {
   minus.onclick = () => step(-1); plus.onclick = () => step(1);
   paint();
 }
-// Reports print in the light palette at a compact size, whatever is on screen.
+// Reports print in the light palette at the standard size, whatever is on screen.
 export function initPrint(redraw) {
   let back = null;
-  window.addEventListener('beforeprint', () => { if (back) return; back = { theme: root.dataset.theme, fs: root.dataset.fs }; root.classList.add('printing'); root.dataset.theme = 'light'; root.dataset.fs = 'print'; redraw(); });
+  window.addEventListener('beforeprint', () => { if (back) return; back = { theme: root.dataset.theme, fs: root.dataset.fs }; root.classList.add('printing'); root.dataset.theme = 'light'; root.dataset.fs = 'md'; redraw(); });
   window.addEventListener('afterprint', () => { if (!back) return; Object.assign(root.dataset, back); back = null; root.classList.remove('printing'); redraw(); });
 }

@@ -29,6 +29,19 @@ export function changeText(cmp) {
   return { cls: cmp.diff < 0 ? 'down' : 'up', text: `${word} ${fmtInt(Math.abs(cmp.diff))} ชิ้น · ${pct}` };
 }
 
+/** Chart height: at least `base`, more when a taller card beside it would leave an empty gap below the chart. */
+export function fillHeight(host, base, reserve = 0) {
+  const card = host.closest('.card'), top = card.getBoundingClientRect().top;
+  const beside = [...card.parentElement.children].some(c => c !== card && c.offsetParent && Math.abs(c.getBoundingClientRect().top - top) < 8);
+  if (!beside) return base;
+  host.replaceChildren();
+  const min = host.style.minHeight;
+  host.style.minHeight = '0';
+  const free = card.getBoundingClientRect().bottom - parseFloat(getComputedStyle(card).paddingBottom) - host.getBoundingClientRect().top - reserve - 4;
+  host.style.minHeight = min;
+  return Math.round(Math.max(base, Math.min(free, base * 1.7)));
+}
+
 /**
  * series: [{key,label,color,points:[{dataAt,minute,label,qty,complete,missing,invalidReasons,combos}]}]
  */
@@ -42,8 +55,8 @@ export function renderLineChart(host, series, { hidden = new Set(), tooltip, emp
     host.appendChild(d);
     return;
   }
-  const W = Math.max(320, host.clientWidth || 640), k = fsk() * 1.2, H = Math.round((host.clientWidth < 520 ? 210 : 320) + 54 * k);
-  const m = { t: 16, r: 22, b: Math.round(56 * k), l: Math.round(56 * k) };
+  const W = Math.max(320, host.clientWidth || 640), k = fsk(), H = fillHeight(host, Math.round((host.clientWidth < 520 ? 206 : 246) + 54 * k));
+  const m = { t: 16, r: Math.round(18 * k), b: Math.round(54 * k), l: Math.round(58 * k) };
   const all = visible.flatMap(s => s.points);
   const minutes = all.map(p => p.minute);
   let x0 = Math.min(...minutes), x1 = Math.max(...minutes);
@@ -69,10 +82,10 @@ export function renderLineChart(host, series, { hidden = new Set(), tooltip, emp
   let lastX = [-1e9, -1e9];
   times.forEach(t => {
     const x = X(t);
-    const row = x - lastX[0] >= 42 * k ? 0 : x - lastX[1] >= 42 * k ? 1 : 0;
+    const row = x - lastX[0] >= 40 * k ? 0 : x - lastX[1] >= 40 * k ? 1 : 0;
     lastX[row] = x;
     el('line', { x1: x, x2: x, y1: H - m.b, y2: H - m.b + 5 + row * 14 * k, stroke: tc('#c9d0e0', '#3a4762') }, axis);
-    el('text', { x, y: H - m.b + (16 + row * 14) * k, 'text-anchor': 'middle', 'font-weight': 700, fill: tc('#44506a', '#b4bfd6') }, axis).textContent = clock(t);
+    el('text', { x, y: H - m.b + (17 + row * 14) * k, 'text-anchor': 'middle', 'font-weight': 700, fill: tc('#44506a', '#b4bfd6') }, axis).textContent = clock(t);
   });
   el('text', { x: m.l, y: H - 6, 'text-anchor': 'start' }, axis).textContent = W < 520 ? 'เวลาของชุดข้อมูล' : 'เวลาของชุดข้อมูล (ระยะห่างตามเวลาจริง)';
 

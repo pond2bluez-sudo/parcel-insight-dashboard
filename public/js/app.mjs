@@ -7,6 +7,7 @@ import { renderLineChart, changeText } from './chart.mjs';
 import { renderBreakdown, initBreakdown } from './breakdown.mjs';
 import { ic, hydrateIcons } from './icons.mjs';
 import { initTheme, initFontSize, initPrint, isDark } from './theme.mjs';
+import { initCapture } from './capture.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -105,9 +106,9 @@ function render() {
   renderExec();
   renderKpis(points);
   renderBreakdown({ uploads: state.uploads, category: state.category, viewAt: state.viewAt, date: state.date });
-  renderChart();
   renderTrend(rows);
   renderOffices(points, rows);
+  renderChart(); // after Top 10: the chart fills the height that card gives the row
   if (state.category === 'all') renderOfficeOverview();
   else { $('officeSummary').classList.add('hidden'); $('officeTable').classList.remove('ovtable'); $('officeTitle').textContent = 'ที่ทำการคงค้าง'; }
   renderSets();
@@ -733,11 +734,13 @@ function init() {
     if (oview.sort === k) oview.dir = -oview.dir; else { oview.sort = k; oview.dir = k === 'code' || k === 'name' ? 1 : -1; }
     renderOfficeOverview();
   });
-  $('printBtn').onclick = () => window.print();
-  window.addEventListener('beforeprint', () => {
+  const reportHead = verb => {
     const n = bangkokNow();
-    $('printHead').innerHTML = '<div><b>QMS COD &amp; RETURN REMINDER ปข.5</b> · ส่วนบริการหลังการขายและคุณภาพ ปข.5</div><span>รายงานวันที่ ' + esc(thaiDate(state.date)) + ' · ' + esc(TITLES[state.category]) + ' · พิมพ์เมื่อ ' + esc(thaiDate(n.date)) + ' ' + n.time + ' น.</span>';
-  });
+    return '<div><b>QMS COD &amp; RETURN REMINDER ปข.5</b> · ส่วนบริการหลังการขายและคุณภาพ ปข.5</div><span>รายงานวันที่ ' + esc(thaiDate(state.date)) + ' · ' + esc(TITLES[state.category]) + ' · ' + verb + ' ' + esc(thaiDate(n.date)) + ' ' + n.time + ' น.</span>';
+  };
+  $('printBtn').onclick = () => window.print();
+  window.addEventListener('beforeprint', () => { $('printHead').innerHTML = reportHead('พิมพ์เมื่อ'); });
+  initCapture({ toast, info: () => ({ page: TITLES[state.category], head: reportHead('บันทึกภาพเมื่อ'), file: `QMS_${state.category === 'all' ? 'overview' : state.category}_${state.date}_${bangkokNow().time.replace(':', '')}` }) });
   $('trendCsv').onclick = () => csvDownload(`trend-${state.category}-${state.date}.csv`, [
     ['ครั้งที่', 'เวลาอัปโหลด', 'จำนวนชิ้นงาน', 'เวลาเปรียบเทียบ', 'ระยะเวลา(นาที)', 'ผลต่างจำนวนชิ้น', 'เปอร์เซ็นต์เปลี่ยนแปลง', 'อัตราลดลงต่อชั่วโมง', 'แนวโน้ม', 'หมายเหตุ'],
     ...(state.trendRows || []).map(r => [r.seq, r.point.label, r.point.qty ?? '', r.base?.label ?? '', r.cmp?.minutes ?? '', r.cmp?.comparable ? r.cmp.diff : '',
