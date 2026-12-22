@@ -108,6 +108,36 @@ test('delete a set', async () => {
   assert.equal((await call('day?date=' + D)).data.uploads.some(u => u.id === target.id), false);
 });
 
+test('delete by date range: admin only, preview first, exact count required, other days and legacy data kept', async () => {
+  const add = (date, category, group, qty) => call('upload', { category, group, reportDate: date, dataAt: `${date}T09:00`, records: rec(qty) });
+  for (const d of ['2026-01-05', '2026-01-06', '2026-01-07']) { assert.equal((await add(d, 'return', '1-4', 10)).status, 200); assert.equal((await add(d, 'cod', '1', 5)).status, 200); }
+  const sets = async d => (await call('day?date=' + d)).data.uploads.length;
+  const kept = await sets(D), legacy = env.DB.raw.prepare('SELECT COUNT(*) n FROM snapshots').get().n;
+  const range = { from: '2026-01-05', to: '2026-01-06' };
+
+  const admin = cookie; cookie = '';
+  assert.equal((await call('purge', { ...range, confirm: 4 })).status, 401);
+  assert.equal((await call('storage')).status, 401);
+  cookie = admin;
+
+  const p = await call('purge', range);
+  assert.deepEqual([p.data.sets, p.data.days, p.data.firstDate, p.data.lastDate], [4, 2, '2026-01-05', '2026-01-06']);
+  assert.equal(await sets('2026-01-05'), 2); // a preview deletes nothing
+  assert.equal((await call('purge', { ...range, confirm: 3 })).status, 409);
+  assert.equal((await call('purge', { ...range, confirm: null })).status, 409);
+  assert.equal(await sets('2026-01-05'), 2);
+  assert.equal((await call('purge', { from: '2026-01-06', to: '2026-01-05' })).status, 400);
+  assert.equal((await call('purge', { from: '', to: '2026-01-05' })).status, 400);
+  assert.equal((await call('purge', { ...range, category: 'toString' })).status, 400);
+
+  assert.equal((await call('purge', { ...range, category: 'cod', confirm: 2 })).data.deleted, 2);
+  assert.equal(await sets('2026-01-05'), 1);
+  assert.equal((await call('purge', { ...range, confirm: 2 })).data.deleted, 2);
+  assert.deepEqual([await sets('2026-01-05'), await sets('2026-01-06'), await sets('2026-01-07'), await sets(D)], [0, 0, 2, kept]);
+  assert.equal(env.DB.raw.prepare('SELECT COUNT(*) n FROM snapshots').get().n, legacy);
+  assert.equal((await call('storage')).data.firstDate, '2026-01-07');
+});
+
 const dir = process.env.PARCEL_SAMPLE_DIR;
 // Expected totals are computed independently from the file (no real figures are stored here).
 test('real Excel samples: totals come from จำนวน(ชิ้น), not row count', { skip: !dir || !existsSync(join(dir || '', 'Tracking_cod.xlsx')) }, async () => {

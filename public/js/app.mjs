@@ -20,7 +20,7 @@ const TITLES = { all: 'ภาพรวมทั้งหมด', cod: 'COD Remin
 
 const state = {
   date: bangkokNow().date, category: 'all', group: '', mode: 'previous', customBase: '', viewAt: '',
-  uploads: [], admin: false, hidden: new Set(), loading: 0, setPage: 1,
+  uploads: [], admin: false, hidden: new Set(), loading: 0, setPage: 1, officePage: 1, officeAll: false,
   pending: null // upload preview
 };
 
@@ -56,14 +56,14 @@ function tick() {
 
 /* ---------- navigation ---------- */
 function setCategory(cat) {
-  state.category = cat; state.group = ''; state.viewAt = ''; state.customBase = ''; state.hidden.clear(); state.setPage = 1;
+  state.category = cat; state.group = ''; state.viewAt = ''; state.customBase = ''; state.hidden.clear(); state.setPage = state.officePage = 1;
   document.querySelectorAll('[data-cat]').forEach(b => b.classList.toggle('active', b.dataset.cat === cat));
   render();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 function setDate(date) {
   if (!isDate(date)) return;
-  state.date = date; state.viewAt = ''; state.customBase = ''; state.setPage = 1;
+  state.date = date; state.viewAt = ''; state.customBase = ''; state.setPage = state.officePage = 1;
   load();
 }
 
@@ -264,6 +264,7 @@ function renderOffices(points, rows) {
     $('officeSub').textContent = scopeText;
     $('officeTable').innerHTML = '<tbody><tr><td class="emptycell">ยังไม่มีข้อมูล</td></tr></tbody>';
     state.officeRows = [];
+    $('officePager').innerHTML = '';
     return;
   }
   const p = row.point;
@@ -294,9 +295,11 @@ function renderOffices(points, rows) {
   state.officeRows = all;
   const q = $('officeSearch').value.trim().toLowerCase();
   const list = all.filter(r => !q || `${r.code} ${r.name}`.toLowerCase().includes(q));
+  const page = officePage(list);
+  const isRet = state.category === 'return';
   $('officeTable').innerHTML = `<thead><tr><th class="num">อันดับ</th><th>รหัสที่ทำการ</th><th>ชื่อที่ทำการ</th><th class="num">จำนวนชิ้นคงค้าง</th>${isCod ? '<th class="num">เงินค้างส่ง (บาท)</th>' : ''}<th class="num">ยอดช่วงเทียบ</th><th class="num">ผลต่าง</th><th class="num">% เปลี่ยนแปลง</th><th>สถานะ</th></tr></thead>
-    <tbody>${list.map(r => `<tr><td class="num">${r.rank ?? '—'}</td><td class="strong">${esc(r.code)}</td><td>${esc(r.name)}</td>
-      <td class="num qty">${r.status === 'gone' ? '<span class="t-none">ไม่พบ</span>' : fmtInt(r.qty)}</td>${isCod ? `<td class="num">${r.status === 'gone' ? '—' : fmtMoney(r.amount)}</td>` : ''}
+    <tbody>${page.map(r => `<tr><td class="num">${r.rank ?? '—'}</td><td class="strong">${esc(r.code)}</td><td>${esc(r.name)}</td>
+      <td class="num qty${isRet && r.status !== 'gone' && r.qty > 0 ? ' blink' : ''}">${r.status === 'gone' ? '<span class="t-none">ไม่พบ</span>' : fmtInt(r.qty)}</td>${isCod ? `<td class="num${r.status !== 'gone' && r.amount > 0 ? ' blink' : ''}">${r.status === 'gone' ? '—' : fmtMoney(r.amount)}</td>` : ''}
       <td class="num">${r.baseQty == null ? '—' : fmtInt(r.baseQty)}</td>
       <td class="num">${r.diff == null ? '—' : chip(trendCls(r.diff), `${r.diff > 0 ? '+' : ''}${fmtInt(r.diff)}`)}</td>
       <td class="num">${r.diff == null ? '—' : r.pct == null ? '<span class="t-none">ฐาน 0</span>' : chip(trendCls(r.diff), `${r.pct > 0 ? '+' : ''}${fmtPct(r.pct)}`)}</td>
@@ -304,14 +307,25 @@ function renderOffices(points, rows) {
 }
 
 const SET_PAGE = 10;
-function renderPager(total, pages, from, shown) {
-  const p = state.setPage;
+function pagerHtml(p, pages, from, shown, total, unit) {
   const nums = [];
   for (let i = 1; i <= pages; i++) if (i === 1 || i === pages || Math.abs(i - p) <= 1) nums.push(i); else if (nums[nums.length - 1] !== '…') nums.push('…');
-  $('setPager').innerHTML = !total ? '' : '<span class="sub">แสดง ' + fmtInt(from + 1) + '–' + fmtInt(from + shown) + ' จาก ' + fmtInt(total) + ' ชุดข้อมูล</span>' +
+  return !total ? '' : '<span class="sub">แสดง ' + fmtInt(from + 1) + '–' + fmtInt(from + shown) + ' จาก ' + fmtInt(total) + ' ' + unit + '</span>' +
     (pages > 1 ? '<div class="pagebtns"><button class="btn small ghost" data-page="' + (p - 1) + '"' + (p === 1 ? ' disabled' : '') + '>‹ ก่อนหน้า</button>' +
       nums.map(i => i === '…' ? '<span class="sub">…</span>' : '<button class="btn small ' + (i === p ? 'primary' : 'ghost') + '" data-page="' + i + '"' + (i === p ? ' aria-current="page"' : '') + '>' + i + '</button>').join('') +
       '<button class="btn small ghost" data-page="' + (p + 1) + '"' + (p === pages ? ' disabled' : '') + '>ถัดไป ›</button></div>' : '');
+}
+const OFFICE_PAGE = 20;
+// A picture of the table and a printed report list every office.
+const everyOffice = () => state.officeAll || document.documentElement.classList.contains('printing');
+/** Rows of the current office-table page; also draws its pager. */
+function officePage(rows) {
+  if (everyOffice()) { $('officePager').innerHTML = ''; return rows; }
+  const pages = Math.max(1, Math.ceil(rows.length / OFFICE_PAGE));
+  state.officePage = Math.min(Math.max(1, state.officePage), pages);
+  const from = (state.officePage - 1) * OFFICE_PAGE, page = rows.slice(from, from + OFFICE_PAGE);
+  $('officePager').innerHTML = pagerHtml(state.officePage, pages, from, page.length, rows.length, 'ที่ทำการ');
+  return page;
 }
 
 /* ---------- dashboard office overview (COD + Return per office) ---------- */
@@ -353,8 +367,9 @@ function renderOfficeOverview() {
   const foot = key => key === 'code' ? '<td colspan="2">รวม ' + fmtInt(rows.length) + ' ที่ทำการ' + ($('officeSearch').value.trim() ? ' (ตามที่ค้นหา)' : '') + '</td>' : key === 'name' ? ''
     : key === 'codAmount' ? '<td class="num money">' + fmtMoney(Math.round(sum('codAmount') * 100) / 100) + '</td>' : '<td class="num">' + fmtInt(sum(key)) + '</td>';
   $('officeTable').classList.add('ovtable');
+  const page = officePage(rows), first = everyOffice() ? 0 : (state.officePage - 1) * OFFICE_PAGE;
   $('officeTable').innerHTML = '<thead><tr><th class="num">อันดับ</th>' + cols.map(c => '<th class="' + c[2] + ' sortable' + (oview.sort === c[0] ? ' on' : '') + '" data-osort="' + c[0] + '">' + c[1] + ' <span>' + (oview.sort === c[0] ? (oview.dir < 0 ? '▼' : '▲') : '↕') + '</span></th>').join('') + '</tr></thead>' +
-    '<tbody>' + (rows.map((r, i) => '<tr><td class="num"><span class="rank r' + (i + 1) + '">' + (i + 1) + '</span></td>' + cols.map(c => cell(c[0], r)).join('') + '</tr>').join('') ||
+    '<tbody>' + (page.map((r, i) => '<tr><td class="num"><span class="rank r' + (first + i + 1) + '">' + fmtInt(first + i + 1) + '</span></td>' + cols.map(c => cell(c[0], r)).join('') + '</tr>').join('') ||
       '<tr><td class="emptycell" colspan="' + (cols.length + 1) + '">' + (v.rows.length ? 'ไม่พบที่ทำการที่ค้นหา' : 'ไม่มีข้อมูลที่ทำการ') + '</td></tr>') + '</tbody>' +
     (rows.length ? '<tfoot><tr><td></td>' + cols.map(c => foot(c[0])).join('') + '</tr></tfoot>' : '');
 }
@@ -393,20 +408,23 @@ function renderExec() {
   const miss = s => (s && !s.complete ? '<span class="t-up">ข้อมูลไม่ครบ: ' + esc([...s.missing, ...s.invalid].map(groupLabel).join(', ')) + '</span>' : '');
   $('execGrid').innerHTML = [
     item('cod', ic('cash'), 'COD ค้างส่งเงิน', cod && cod.totalQty != null ? fmtInt(cod.totalQty) + ' <small>ชิ้น</small>' : '<span class="t-none">ไม่มีข้อมูล</span>',
-      cod ? [cod.totalAmount == null ? '' : 'เงินค้างส่ง <b class="money">' + fmtMoney(cod.totalAmount) + '</b> บาท', trendOf('cod'), cod5 && !cod5.missing ? 'ค้างส่ง 5 วัน: ' + (cod5.qty > 0 ? '<b class="t-up">' + fmtInt(cod5.qty) + ' ชิ้น</b>' : '<b class="t-down">0 ชิ้น ✓</b>') : '', miss(cod)] : []),
+      cod ? [cod.totalAmount == null ? '' : '<span class="ecap">เงินค้างส่ง</span><b class="money">' + fmtMoney(cod.totalAmount) + '</b> <small>บาท</small>', trendOf('cod'), cod5 && !cod5.missing ? 'ค้างส่ง 5 วัน: ' + (cod5.qty > 0 ? '<b class="t-up">' + fmtInt(cod5.qty) + ' ชิ้น</b>' : '<b class="t-down">0 ชิ้น ✓</b>') : '', miss(cod)] : []),
     item('ret', ic('ret'), 'Return นำจ่ายไม่สำเร็จ', ret && ret.totalQty != null ? fmtInt(ret.totalQty) + ' <small>ชิ้น</small>' : '<span class="t-none">ไม่มีข้อมูล</span>',
-      ret ? [trendOf('return'), 'วิกฤต 8-15 วัน: ' + (crit > 0 ? '<b class="t-up">' + fmtInt(crit) + ' ชิ้น</b>' + (ret.totalQty ? ' (' + fmtPct((crit / ret.totalQty) * 100) + ')' : '') : '<b class="t-down">0 ชิ้น ✓</b>'), miss(ret)] : []),
+      ret ? ['<span class="ecap">วิกฤต 8-15 วัน</span>' + (crit > 0 ? '<b class="money">' + fmtInt(crit) + '</b> <small>ชิ้น</small>' + (ret.totalQty ? ' (' + fmtPct((crit / ret.totalQty) * 100) + ')' : '') : '<b class="t-down">0 ชิ้น ✓</b>'), trendOf('return'), miss(ret)] : []),
     item('focus', ic('flag'), 'ที่ทำการที่ควรเร่งติดตาม', topCod || topCrit ? '' : '<span class="t-none">—</span>', [
-      topCod ? 'COD เงินค้างสูงสุด: <b>' + esc(topCod.name || topCod.code) + '</b> ' + fmtMoney(topCod.codAmount) + ' บาท (' + fmtInt(topCod.codQty) + ' ชิ้น)' : '',
-      topCrit ? 'Return วิกฤตสูงสุด: <b>' + esc(topCrit.name || topCrit.code) + '</b> ' + fmtInt(topCrit.retCrit) + ' ชิ้น' : '',
-      v.rows.length ? 'ที่ทำการที่มีงานคงค้าง ' + fmtInt(v.rows.filter(r => r.total > 0).length) + ' แห่ง' : '']),
+      topCod ? '<span class="ecap">COD เงินค้างสูงสุด</span><b class="ename">' + esc(topCod.name || topCod.code) + '</b><b class="money">' + fmtMoney(topCod.codAmount) + '</b> <small>บาท · ' + fmtInt(topCod.codQty) + ' ชิ้น</small>' : '',
+      topCrit ? '<span class="ecap">Return วิกฤตสูงสุด</span><b class="ename">' + esc(topCrit.name || topCrit.code) + '</b><b class="money">' + fmtInt(topCrit.retCrit) + '</b> <small>ชิ้น</small>' : '',
+      '']),
     item('data', ic('clock'), 'ความเป็นปัจจุบันของข้อมูล', latest ? timeLabel(latest, state.date) + ' <small>น.</small>' : '—', [
+      v.rows.length ? '<span class="ecap">ที่ทำการที่มีงานคงค้าง</span><b class="enum">' + fmtInt(v.rows.filter(r => r.total > 0).length) + '</b> <small>แห่ง</small>' : '',
       fmtInt(state.uploads.length) + ' ชุดข้อมูลในวันนี้' + (state.viewAt ? ' · กำลังดู ณ ' + timeLabel(state.viewAt, state.date) + ' น.' : ''),
       cod && ret && cod.dataAt !== ret.dataAt ? '<span class="t-none">COD ' + timeLabel(cod.dataAt, state.date) + ' น. · Return ' + timeLabel(ret.dataAt, state.date) + ' น.</span>' : ''])
   ].join('');
 }
 
 function renderSets() {
+  $('setsPanel').classList.toggle('hidden', !state.admin);
+  if (!state.admin) { $('setTable').innerHTML = $('setPager').innerHTML = ''; return; }
   const list = state.uploads.filter(u => state.category === 'all' || u.category === state.category)
     .sort((a, b) => (a.dataAt < b.dataAt ? -1 : a.dataAt > b.dataAt ? 1 : comboOf(a).localeCompare(comboOf(b))));
   const q = $('setSearch').value.trim().toLowerCase();
@@ -415,7 +433,7 @@ function renderSets() {
   state.setPage = Math.min(Math.max(1, state.setPage), pages);
   const from = (state.setPage - 1) * SET_PAGE;
   const rows = matched.slice(from, from + SET_PAGE);
-  renderPager(matched.length, pages, from, rows.length);
+  $('setPager').innerHTML = pagerHtml(state.setPage, pages, from, rows.length, matched.length, 'ชุดข้อมูล');
   $('setTable').innerHTML = `<thead><tr><th>เวลาของชุดข้อมูล</th><th>ประเภทงาน</th><th>ช่วงวันคงค้าง</th><th>วันที่รายงาน</th><th class="num">จำนวนชิ้นรวม</th><th class="num">เงินค้างส่ง (บาท)</th><th class="num">แถว / ที่ทำการ</th><th>ไฟล์</th><th>บันทึกเข้าระบบ</th><th>หมายเหตุ</th>${state.admin ? '<th></th>' : ''}</tr></thead>
   <tbody>${rows.map(u => {
     const up = bkkTime(u.uploadedAt);
@@ -434,8 +452,57 @@ async function removeUpload(id) {
   const u = state.uploads.find(x => x.id === id);
   if (!u) return;
   if (!confirm(`ลบชุดข้อมูล ${CATEGORIES[u.category].label} ${groupLabel(u.group)} เวลา ${timeLabel(u.dataAt, state.date)} น. (${fmtInt(u.totalQty)} ชิ้น)?\nการลบไม่สามารถย้อนกลับได้`)) return;
-  try { await api('delete', { method: 'POST', body: JSON.stringify({ id }) }); toast('ลบชุดข้อมูลแล้ว'); load(); }
+  try { await api('delete', { method: 'POST', body: JSON.stringify({ id }) }); toast('ลบชุดข้อมูลแล้ว'); load(); refreshStorage(); }
   catch (e) { toast('ลบไม่สำเร็จ: ' + e.message); }
+}
+
+/* ---------- admin: delete by report-date range ---------- */
+const purge = { found: null, first: '' };
+const fmtSize = b => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)).toLocaleString('en-US') + ' KB');
+const rangeText = (x, y) => (x === y ? thaiDate(x, true) : thaiDate(x, true) + ' – ' + thaiDate(y, true));
+async function refreshStorage() {
+  try {
+    const s = await api('storage');
+    purge.first = s.firstDate || '';
+    $('storageInfo').textContent = s.sets
+      ? `เก็บอยู่ ${fmtInt(s.sets)} ชุด ใน ${fmtInt(s.days)} วัน (${rangeText(s.firstDate, s.lastDate)}) · ${s.databaseBytes ? 'ฐานข้อมูลใช้พื้นที่ ' + fmtSize(s.databaseBytes) : 'ประมาณ ' + fmtSize(s.bytes)}`
+      : 'ยังไม่มีชุดข้อมูลในระบบ';
+  } catch (e) { $('storageInfo').textContent = 'อ่านข้อมูลพื้นที่จัดเก็บไม่สำเร็จ: ' + e.message; }
+}
+function initPurge() {
+  const values = () => ({ from: $('purgeFrom').value, to: $('purgeTo').value, category: $('purgeCat').value });
+  const reset = () => { purge.found = null; $('purgeResult').classList.add('hidden'); };
+  const show = (text, canDelete) => { $('purgeText').textContent = text; $('purgeRun').classList.toggle('hidden', !canDelete); $('purgeResult').classList.remove('hidden'); };
+  const check = async () => {
+    reset();
+    try {
+      const v = values(), f = await api('purge', { method: 'POST', body: JSON.stringify(v) });
+      if (!f.sets) return show('ไม่พบชุดข้อมูลในช่วงวันที่ที่เลือก', false);
+      purge.found = { ...v, sets: f.sets, text: `${fmtInt(f.sets)} ชุด ใน ${fmtInt(f.days)} วัน (${rangeText(f.firstDate, f.lastDate)}) · ${$('purgeCat').selectedOptions[0].textContent}` };
+      $('purgeRun').querySelector('span').textContent = `ลบ ${fmtInt(f.sets)} ชุด`;
+      show(`พบ ${purge.found.text} · ประมาณ ${fmtSize(f.bytes)}`, true);
+    } catch (e) { show(e.message, false); }
+  };
+  ['purgeFrom', 'purgeTo', 'purgeCat'].forEach(id => $(id).addEventListener('change', reset)); // never delete a range that was not checked
+  $('purgeCheck').onclick = check;
+  $('purgeQuick').onclick = e => {
+    const b = e.target.closest('[data-keep]');
+    if (!b) return;
+    const to = addDays(bangkokNow().date, -Number(b.dataset.keep) - 1);
+    $('purgeTo').value = to;
+    $('purgeFrom').value = purge.first && purge.first < to ? purge.first : to;
+    check();
+  };
+  $('purgeRun').onclick = async () => {
+    const f = purge.found;
+    if (!f || !confirm(`ลบข้อมูลถาวร ${f.text}?\n\nการลบไม่สามารถย้อนกลับได้`)) return;
+    $('purgeRun').disabled = true;
+    try {
+      const r = await api('purge', { method: 'POST', body: JSON.stringify({ from: f.from, to: f.to, category: f.category, confirm: f.sets }) });
+      reset(); toast(`ลบแล้ว ${fmtInt(r.deleted)} ชุดข้อมูล`); load(); refreshStorage();
+    } catch (e) { reset(); show('ลบไม่สำเร็จ: ' + e.message, false); }
+    finally { $('purgeRun').disabled = false; }
+  };
 }
 
 /* ---------- admin & upload ---------- */
@@ -444,7 +511,7 @@ async function checkSession() {
   $('adminBtn').textContent = state.admin ? 'ออกจากระบบ' : 'เข้าสู่ระบบผู้ดูแล';
   $('uploadPanel').classList.toggle('hidden', !state.admin);
   renderSets();
-  if (state.admin) { refreshTimeChips(); refreshQueue(); }
+  if (state.admin) { refreshTimeChips(); refreshQueue(); refreshStorage(); }
 }
 function initLogin() {
   $('adminBtn').onclick = async () => {
@@ -724,7 +791,8 @@ function init() {
   $('customBase').onchange = e => { state.customBase = e.target.value; render(); };
   $('viewAt').onchange = e => { state.viewAt = e.target.value; render(); };
   $('trendSearch').oninput = () => renderTrend(state.trendRows || []);
-  $('officeSearch').oninput = () => render();
+  $('officeSearch').oninput = () => { state.officePage = 1; render(); };
+  $('officePager').addEventListener('click', e => { const b = e.target.closest('[data-page]'); if (b && !b.disabled) { state.officePage = Number(b.dataset.page); render(); $('officeTable').closest('section').scrollIntoView({ block: 'start', behavior: 'smooth' }); } });
   $('setSearch').oninput = () => { state.setPage = 1; renderSets(); };
   $('setPager').addEventListener('click', e => { const b = e.target.closest('[data-page]'); if (b && !b.disabled) { state.setPage = Number(b.dataset.page); renderSets(); $('setTable').closest('section').scrollIntoView({ block: 'start', behavior: 'smooth' }); } });
   $('officeTable').addEventListener('click', e => {
@@ -732,6 +800,7 @@ function init() {
     if (!h) return;
     const k = h.dataset.osort;
     if (oview.sort === k) oview.dir = -oview.dir; else { oview.sort = k; oview.dir = k === 'code' || k === 'name' ? 1 : -1; }
+    state.officePage = 1;
     renderOfficeOverview();
   });
   const reportHead = verb => {
@@ -740,7 +809,7 @@ function init() {
   };
   $('printBtn').onclick = () => window.print();
   window.addEventListener('beforeprint', () => { $('printHead').innerHTML = reportHead('พิมพ์เมื่อ'); });
-  initCapture({ toast, info: () => ({ page: TITLES[state.category], head: reportHead('บันทึกภาพเมื่อ'), file: `QMS_${state.category === 'all' ? 'overview' : state.category}_${state.date}_${bangkokNow().time.replace(':', '')}` }) });
+  initCapture({ toast, allRows: on => { state.officeAll = on; render(); }, info: () => ({ page: TITLES[state.category], head: reportHead('บันทึกภาพเมื่อ'), file: `QMS_${state.category === 'all' ? 'overview' : state.category}_${state.date}_${bangkokNow().time.replace(':', '')}` }) });
   $('trendCsv').onclick = () => csvDownload(`trend-${state.category}-${state.date}.csv`, [
     ['ครั้งที่', 'เวลาอัปโหลด', 'จำนวนชิ้นงาน', 'เวลาเปรียบเทียบ', 'ระยะเวลา(นาที)', 'ผลต่างจำนวนชิ้น', 'เปอร์เซ็นต์เปลี่ยนแปลง', 'อัตราลดลงต่อชั่วโมง', 'แนวโน้ม', 'หมายเหตุ'],
     ...(state.trendRows || []).map(r => [r.seq, r.point.label, r.point.qty ?? '', r.base?.label ?? '', r.cmp?.minutes ?? '', r.cmp?.comparable ? r.cmp.diff : '',
@@ -757,6 +826,7 @@ function init() {
   let rz;
   window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(renderChart, 150); });
   initLogin();
+  initPurge();
   initUpload();
   checkSession();
   load();

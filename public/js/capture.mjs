@@ -40,7 +40,7 @@ export function sections() {
   });
 }
 
-export async function capture({ head, only = null }) {
+export async function capture({ head, only = null, allRows = () => {} }) {
   const css = await loadAssets(), src = main();
   const single = only && only.parentElement !== src; // one card out of a grid keeps its own width
   const vw = window.innerWidth, w = single ? Math.min(vw, only.offsetWidth + 48) : src.clientWidth; // same breakpoints and widths as on screen
@@ -50,20 +50,18 @@ export async function capture({ head, only = null }) {
   const bar = document.createElement('div');
   bar.className = 'printhead'; bar.innerHTML = head;
   page.append(bar);
+  const everyOffice = !!only?.querySelector('#officeTable'); // that section alone: all offices, not just this page
+  if (everyOffice) allRows(true);
   for (const el of single ? [only] : src.children) {
     if (!(keep.has(el) || (!only && (el.matches('.topbar') || el.id === 'kpiNote')))) continue;
     const c = el.cloneNode(true);
+    const paged = c.querySelector('#officePager .sub')?.textContent; // which rows of the paged office table are shown
     c.querySelectorAll(SKIP).forEach(x => x.remove());
     if (!el.matches('.bdgrid, .grid2')) c.classList.add('fullrows'); // a picture cannot scroll: tables are written out in full
-    const rows = only ? [] : [...c.querySelectorAll('#officeTable tbody tr')];
-    if (rows.length > 10) { // the whole-page picture keeps the long office list to its first 10 rows, and says so
-      rows.slice(10).forEach(r => r.remove());
-      const note = document.createElement('p');
-      note.className = 'capnote'; note.textContent = `แสดง 10 จาก ${rows.length} ที่ทำการ ตามการเรียงลำดับบนหน้าจอ`;
-      c.append(note);
-    }
+    if (paged) { const note = document.createElement('p'); note.className = 'capnote'; note.textContent = paged; c.append(note); }
     page.append(c);
   }
+  if (everyOffice) allRows(false);
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = `position:fixed;left:-${vw + 100}px;top:0;width:${vw}px;height:800px;border:0;visibility:hidden`;
@@ -95,7 +93,7 @@ export async function capture({ head, only = null }) {
   } finally { frame.remove(); }
 }
 
-export function initCapture({ info, toast }) {
+export function initCapture({ info, toast, allRows }) {
   const back = $('capBack'), scope = $('capScope'), box = $('capPreview');
   let list = [], result = null, url = '', run = 0;
   const ready = on => { $('capSave').disabled = $('capCopy').disabled = !on; };
@@ -104,7 +102,7 @@ export function initCapture({ info, toast }) {
     const id = ++run, i = info();
     clear(); box.textContent = 'กำลังสร้างภาพ…'; $('capInfo').textContent = '';
     try {
-      const n = Number(scope.value), r = await capture({ head: i.head, only: n < 0 ? null : list[n].el });
+      const n = Number(scope.value), r = await capture({ head: i.head, only: n < 0 ? null : list[n].el, allRows });
       if (id !== run) return;
       result = { ...r, file: i.file + (n < 0 ? '' : '_' + (list[n].el.id.replace('Card', '') || list[n].el.querySelector('table')?.id.replace('Table', '') || n + 1)) + '.png' };
       url = URL.createObjectURL(r.blob);

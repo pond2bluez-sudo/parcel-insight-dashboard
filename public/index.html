@@ -145,16 +145,8 @@
         <div class="tools"><input class="search" id="officeSearch" placeholder="ค้นหารหัสหรือชื่อที่ทำการ…" aria-label="ค้นหาที่ทำการ"><button class="btn ghost" id="officeCsv"><i data-ic="download"></i>CSV</button></div>
       </div>
       <div class="osum hidden" id="officeSummary"></div>
-      <div class="scroll tall"><table class="table" id="officeTable"></table></div>
-    </section>
-
-    <section class="card">
-      <div class="tablehead">
-        <div class="withic"><span class="hic gold" data-ic="layers"></span><h2>ชุดข้อมูลของวันที่เลือก</h2><p class="sub">แต่ละชุดเก็บ ประเภทงาน · ช่วงวันคงค้าง · วันที่รายงาน · เวลาของชุดข้อมูล · จำนวนชิ้นรวม</p></div>
-        <div class="tools"><input class="search" id="setSearch" placeholder="ค้นหาชุดข้อมูล…" aria-label="ค้นหาชุดข้อมูล"></div>
-      </div>
-      <div class="scroll"><table class="table" id="setTable"></table></div>
-      <div class="pager" id="setPager"></div>
+      <div class="scroll pagedscroll"><table class="table" id="officeTable"></table></div>
+      <div class="pager" id="officePager"></div>
     </section>
 
     <section class="card uploadbox hidden" id="uploadPanel">
@@ -182,6 +174,26 @@
         <button class="btn primary" id="upSave" disabled>บันทึกชุดข้อมูล</button>
         <button class="btn ghost hidden" id="upClear" type="button">ล้างรายการ</button>
         <span class="sub" id="upMsg"></span>
+      </div>
+    </section>
+
+    <section class="card hidden" id="setsPanel" aria-label="จัดการชุดข้อมูล (ผู้ดูแล)">
+      <div class="tablehead">
+        <div class="withic"><span class="hic gold" data-ic="layers"></span><h2>ชุดข้อมูลของวันที่เลือก <span class="lock">ผู้ดูแลเท่านั้น</span></h2><p class="sub">แต่ละชุดเก็บ ประเภทงาน · ช่วงวันคงค้าง · วันที่รายงาน · เวลาของชุดข้อมูล · จำนวนชิ้นรวม</p></div>
+        <div class="tools"><input class="search" id="setSearch" placeholder="ค้นหาชุดข้อมูล…" aria-label="ค้นหาชุดข้อมูล"></div>
+      </div>
+      <div class="scroll"><table class="table" id="setTable"></table></div>
+      <div class="pager" id="setPager"></div>
+      <div class="purge" id="purgeBox">
+        <div class="withic"><span class="hic red" data-ic="trash"></span><h2>ลบข้อมูลตามช่วงวันที่</h2><p class="sub" id="storageInfo">—</p></div>
+        <div class="purgeform">
+          <div class="field"><label for="purgeFrom">ตั้งแต่วันที่รายงาน</label><input type="date" id="purgeFrom"></div>
+          <div class="field"><label for="purgeTo">ถึงวันที่รายงาน</label><input type="date" id="purgeTo"></div>
+          <div class="field"><label for="purgeCat">ประเภทงาน</label><select id="purgeCat"><option value="">ทุกประเภท</option><option value="cod">COD</option><option value="return">Return</option><option value="movement">Movement</option></select></div>
+          <button class="btn ghost" type="button" id="purgeCheck"><i data-ic="search"></i>ตรวจสอบก่อนลบ</button>
+        </div>
+        <div class="formrow"><span class="sub">เลือกเร็ว:</span><span class="chips" id="purgeQuick"><button class="chip" type="button" data-keep="30">เก่ากว่า 30 วัน</button><button class="chip" type="button" data-keep="60">เก่ากว่า 60 วัน</button><button class="chip" type="button" data-keep="90">เก่ากว่า 90 วัน</button></span></div>
+        <div class="purgeresult hidden" id="purgeResult" role="status"><span id="purgeText"></span><button class="btn danger" type="button" id="purgeRun"><i data-ic="trash"></i><span>ลบ</span></button></div>
       </div>
     </section>
 

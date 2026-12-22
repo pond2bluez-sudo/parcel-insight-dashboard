@@ -68,6 +68,14 @@ async function route(request, env, url) {
     if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
     return deleteUpload(request, env);
   }
+  if (p === '/api/storage' && m === 'GET') {
+    if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
+    return readStorage(env);
+  }
+  if (p === '/api/purge' && m === 'POST') {
+    if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
+    return purgeRange(request, env);
+  }
   return json({ error: 'ไม่พบ API' }, 404);
 }
 
@@ -235,4 +243,28 @@ async function deleteUpload(request, env) {
   if (!Number.isInteger(input?.id)) return json({ error: 'รหัสชุดข้อมูลไม่ถูกต้อง' }, 400);
   const r = await env.DB.prepare('DELETE FROM report_uploads WHERE id = ?').bind(input.id).run();
   return json({ ok: true, deleted: r.meta?.changes ?? null });
+}
+
+/* ---------- storage: usage and delete by report-date range ---------- */
+const USAGE = 'COUNT(*) AS sets, COUNT(DISTINCT report_date) AS days, MIN(report_date) AS firstDate, MAX(report_date) AS lastDate, COALESCE(SUM(LENGTH(offices_json) + LENGTH(warnings_json) + 200), 0) AS bytes';
+async function readStorage(env) {
+  const r = await env.DB.prepare(`SELECT ${USAGE} FROM report_uploads`).all();
+  return json({ ...r.results[0], databaseBytes: r.meta?.size_after ?? null });
+}
+// Without `confirm` this only reports what matches. Deleting needs confirm = the number of sets just shown,
+// so sets added in the meantime are never removed unseen. Legacy hourly snapshots are not touched.
+async function purgeRange(request, env) {
+  let input;
+  try { input = await request.json(); } catch { return json({ error: 'ข้อมูลไม่ถูกต้อง' }, 400); }
+  const { from, to, category = '', confirm } = input || {};
+  if (!isDate(from) || !isDate(to)) return json({ error: 'กรุณาเลือกวันที่เริ่มต้นและวันที่สิ้นสุด' }, 400);
+  if (from > to) return json({ error: 'วันที่เริ่มต้นต้องไม่เกินวันที่สิ้นสุด' }, 400);
+  if (category !== '' && !Object.hasOwn(CATEGORIES, category)) return json({ error: 'หมวดรายงานไม่ถูกต้อง' }, 400);
+  const where = 'WHERE report_date BETWEEN ? AND ?' + (category ? ' AND category = ?' : '');
+  const args = category ? [from, to, category] : [from, to];
+  const found = await env.DB.prepare(`SELECT ${USAGE} FROM report_uploads ${where}`).bind(...args).first();
+  if (confirm === undefined) return json({ from, to, category, ...found });
+  if (!Number.isInteger(confirm) || confirm !== found.sets) return json({ error: 'จำนวนชุดข้อมูลเปลี่ยนไปจากที่ตรวจสอบ กรุณาตรวจสอบอีกครั้งก่อนลบ', ...found }, 409);
+  const r = await env.DB.prepare(`DELETE FROM report_uploads ${where}`).bind(...args).run();
+  return json({ ok: true, deleted: r.meta?.changes ?? found.sets });
 }
