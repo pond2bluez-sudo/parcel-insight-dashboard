@@ -1,6 +1,6 @@
 // SVG line chart on a real time scale (minutes), no library.
 import { fmtInt, fmtPct, comparePoints, durationLabel } from './core.mjs';
-import { tc } from './theme.mjs';
+import { tc, fsk } from './theme.mjs';
 
 const NS = 'http://www.w3.org/2000/svg';
 const el = (name, attrs = {}, parent) => {
@@ -42,8 +42,8 @@ export function renderLineChart(host, series, { hidden = new Set(), tooltip, emp
     host.appendChild(d);
     return;
   }
-  const W = Math.max(320, host.clientWidth || 640), H = host.clientWidth < 520 ? 260 : 300;
-  const m = { t: 16, r: 18, b: 54, l: 58 };
+  const W = Math.max(320, host.clientWidth || 640), k = fsk() * 1.2, H = Math.round((host.clientWidth < 520 ? 210 : 320) + 54 * k);
+  const m = { t: 16, r: 22, b: Math.round(56 * k), l: Math.round(56 * k) };
   const all = visible.flatMap(s => s.points);
   const minutes = all.map(p => p.minute);
   let x0 = Math.min(...minutes), x1 = Math.max(...minutes);
@@ -69,12 +69,12 @@ export function renderLineChart(host, series, { hidden = new Set(), tooltip, emp
   let lastX = [-1e9, -1e9];
   times.forEach(t => {
     const x = X(t);
-    const row = x - lastX[0] >= 40 ? 0 : x - lastX[1] >= 40 ? 1 : 0;
+    const row = x - lastX[0] >= 42 * k ? 0 : x - lastX[1] >= 42 * k ? 1 : 0;
     lastX[row] = x;
-    el('line', { x1: x, x2: x, y1: H - m.b, y2: H - m.b + 5 + row * 14, stroke: tc('#c9d0e0', '#3a4762') }, axis);
-    el('text', { x, y: H - m.b + 17 + row * 14, 'text-anchor': 'middle', 'font-weight': 700, fill: tc('#44506a', '#b4bfd6') }, axis).textContent = clock(t);
+    el('line', { x1: x, x2: x, y1: H - m.b, y2: H - m.b + 5 + row * 14 * k, stroke: tc('#c9d0e0', '#3a4762') }, axis);
+    el('text', { x, y: H - m.b + (16 + row * 14) * k, 'text-anchor': 'middle', 'font-weight': 700, fill: tc('#44506a', '#b4bfd6') }, axis).textContent = clock(t);
   });
-  el('text', { x: m.l, y: H - 6, 'text-anchor': 'start' }, axis).textContent = 'เวลาของชุดข้อมูล (ระยะห่างตามเวลาจริง)';
+  el('text', { x: m.l, y: H - 6, 'text-anchor': 'start' }, axis).textContent = W < 520 ? 'เวลาของชุดข้อมูล' : 'เวลาของชุดข้อมูล (ระยะห่างตามเวลาจริง)';
 
   for (const s of visible) {
     const g = el('g', {}, svg);

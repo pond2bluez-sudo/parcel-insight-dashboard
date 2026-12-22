@@ -6,7 +6,7 @@ import {
 import { renderLineChart, changeText } from './chart.mjs';
 import { renderBreakdown, initBreakdown } from './breakdown.mjs';
 import { ic, hydrateIcons } from './icons.mjs';
-import { initTheme, isDark, tc } from './theme.mjs';
+import { initTheme, initFontSize, initPrint, isDark } from './theme.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -710,6 +710,8 @@ function init() {
   const toggleTheme = initTheme(() => { themeLabel(); render(); });
   themeLabel();
   $('themeBtn').onclick = toggleTheme;
+  initFontSize({ minus: $('fsMinus'), plus: $('fsPlus'), label: $('fsLabel') }, () => render());
+  initPrint(() => render());
   initBreakdown(csvDownload);
   document.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => setCategory(b.dataset.cat)));
   $('viewDate').addEventListener('change', e => setDate(e.target.value));

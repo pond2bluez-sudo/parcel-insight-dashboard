@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0b1530">
 <meta name="color-scheme" content="light dark">
-<script>try{var t=localStorage.getItem('qms-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t;}catch(e){}</script>
+<script>try{var t=localStorage.getItem('qms-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t;document.documentElement.dataset.fs=localStorage.getItem('qms-fs')||'md';}catch(e){}</script>
 <title>QMS COD &amp; RETURN REMINDER ปข.5 | ส่วนบริการหลังการขายและคุณภาพ ปข.5</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -49,6 +49,7 @@
           <button class="iconbtn" id="nextDay" title="วันถัดไป" aria-label="วันถัดไป">›</button>
           <button class="btn ghost" id="todayBtn">วันนี้</button>
         </div>
+        <div class="fsctl" role="group" aria-label="ขนาดตัวอักษร"><button type="button" id="fsMinus" title="ลดขนาดตัวอักษร" aria-label="ลดขนาดตัวอักษร">ก−</button><span id="fsLabel" aria-live="polite">100%</span><button type="button" id="fsPlus" title="เพิ่มขนาดตัวอักษร" aria-label="เพิ่มขนาดตัวอักษร">ก+</button></div>
         <button class="btn ghost themebtn" id="themeBtn" type="button" title="สลับโหมดสว่าง / มืด" aria-label="สลับโหมดสว่าง / มืด"><i class="tmoon" data-ic="moon"></i><i class="tsun" data-ic="sun"></i><span class="hide-sm tlabel"></span></button>
         <button class="btn ghost" id="printBtn" title="พิมพ์ หรือบันทึกเป็น PDF"><i data-ic="print"></i><span class="hide-sm">พิมพ์ / PDF</span></button>
         <button class="btn ghost" id="reloadBtn" title="โหลดข้อมูลใหม่"><i data-ic="refresh"></i><span class="hide-sm">โหลดใหม่</span></button>
