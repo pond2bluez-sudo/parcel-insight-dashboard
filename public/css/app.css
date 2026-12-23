@@ -858,3 +858,9 @@ html:is([data-fs="xl"], [data-fs="xxl"]) .shcards { grid-template-columns: repea
 .cappreview figcaption { position: sticky; top: 0; padding: 7px 12px; background: var(--card); color: var(--ink); font-size: calc(13px * var(--fs)); font-weight: 700; border-bottom: 1px solid var(--line); }
 #capInfo { overflow-wrap: anywhere; } .cappreview { min-height: 120px; flex: 1 1 auto; height: 46vh; }
 @media (max-width: 720px) { .cappreview { height: 34vh; } .capmenu { padding: 7px 10px; } }
+
+/* ---------- upload checks ---------- */
+.qcheck { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: calc(12.5px * var(--fs)); display: grid; gap: 8px; } .qcheck.bad { border-color: var(--up); background: var(--up-soft); }
+.qareas { display: flex; flex-wrap: wrap; gap: 6px; } .qareas .pill { display: inline-flex; align-items: center; gap: 5px; } .qareas .ic { width: 14px; height: 14px; }
+.qcheck .qlist { margin: 0; line-height: 1.55; } .qcheck .check { font-weight: 700; color: var(--ink); }
+.setalert { display: flex; gap: 10px; margin: 0 18px 12px; padding: 12px 14px; border-radius: 12px; background: #b91c1c; color: #fff; font-size: calc(13px * var(--fs)); } .setalert.hidden { display: none; } .setalert .ic { flex: none; width: 20px; height: 20px; } .setalert span { display: block; margin-top: 2px; }

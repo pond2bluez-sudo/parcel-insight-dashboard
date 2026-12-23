@@ -8,6 +8,7 @@ import { renderBreakdown, initBreakdown } from './breakdown.mjs';
 import { ic, brandIc, hydrateIcons } from './icons.mjs';
 import { initTheme, initFontSize, initPrint, isDark } from './theme.mjs';
 import { initCapture } from './capture.mjs';
+import { checkFile, duplicatePairs } from './checks.mjs';
 import { renderShippers, renderSlots, initShippers } from './shippers.mjs';
 
 const $ = id => document.getElementById(id);
@@ -452,6 +453,10 @@ function renderSets() {
   const from = (state.setPage - 1) * SET_PAGE;
   const rows = matched.slice(from, from + SET_PAGE);
   $('setPager').innerHTML = pagerHtml(state.setPage, pages, from, rows.length, matched.length, 'ชุดข้อมูล');
+  const pairs = duplicatePairs(state.uploads), twinOf = new Map(), nameOf = u => `${comboLabel(comboOf(u))} ${timeLabel(u.dataAt, state.date)} น.`;
+  for (const [a, b] of pairs) { twinOf.set(a.id, [...(twinOf.get(a.id) || []), b]); twinOf.set(b.id, [...(twinOf.get(b.id) || []), a]); }
+  $('setAlert').classList.toggle('hidden', !pairs.length);
+  $('setAlert').innerHTML = pairs.length ? `${ic('alert')}<div><b>พบชุดข้อมูลที่เหมือนกันทุกที่ทำการ ${pairs.length} คู่</b>${pairs.map(([a, b]) => `<span>${esc(nameOf(a))} กับ ${esc(nameOf(b))} (${fmtInt(a.totalQty)} ชิ้น)</span>`).join('')}<span>ตรวจว่าชุดใดผิด แล้วลบชุดนั้นหรืออัปโหลดไฟล์ที่ถูกต้อง</span></div>` : '';
   $('setTable').innerHTML = `<thead><tr><th>เวลาของชุดข้อมูล</th><th>ประเภทงาน</th><th>ช่วงวันคงค้าง / ลูกค้า</th><th>วันที่รายงาน</th><th class="num">จำนวนชิ้นรวม</th><th class="num">เงินค้างส่ง (บาท)</th><th class="num">แถว / ที่ทำการ</th><th>ไฟล์</th><th>บันทึกเข้าระบบ</th><th>หมายเหตุ</th>${state.admin ? '<th></th>' : ''}</tr></thead>
   <tbody>${rows.map(u => {
     const up = bkkTime(u.uploadedAt);
@@ -460,7 +465,7 @@ function renderSets() {
       <td class="num qty">${u.totalQty == null ? '<span class="t-up">ไม่ถูกต้อง</span>' : fmtInt(u.totalQty)}</td><td class="num">${u.category === 'cod' ? fmtMoney(u.totalAmount) : '—'}</td>
       <td class="num">${fmtInt(u.rowCount)} / ${fmtInt(u.officeCount)}</td><td>${esc(u.fileName || '—')}${u.countMode === 'rowcount' ? ' <span class="pill warn">นับแถว</span>' : ''}</td>
       <td>${up === '—' ? esc(u.uploadedAt || '—') : `${esc(thaiDate(up.date, true))} ${up.time} น.`}</td>
-      <td class="wrap">${warn.length ? `<span class="warnline">${esc([...new Set(warn)].join(' · '))}</span>` : '<span class="t-none">—</span>'}</td>
+      <td class="wrap">${twinOf.has(u.id) ? `<span class="pill up">ซ้ำกับ ${esc(twinOf.get(u.id).map(nameOf).join(', '))}</span> ` : ''}${warn.length ? `<span class="warnline">${esc([...new Set(warn)].join(' · '))}</span>` : twinOf.has(u.id) ? '' : '<span class="t-none">—</span>'}</td>
       ${state.admin ? `<td>${u.source === 'upload' ? `<button class="btn small danger" data-del="${u.id}">ลบ</button>` : '<span class="t-none">ข้อมูลเดิม</span>'}</td>` : ''}</tr>`;
   }).join('') || `<tr><td class="emptycell" colspan="11">${list.length ? 'ไม่พบชุดข้อมูลที่ค้นหา' : 'ยังไม่มีชุดข้อมูลในวันที่เลือก'}</td></tr>`}</tbody>`;
   $('setTable').querySelectorAll('[data-del]').forEach(b => b.onclick = () => removeUpload(Number(b.dataset.del)));
@@ -548,7 +553,7 @@ function initLogin() {
 }
 
 /* ---------- batch upload (several files share one data time) ---------- */
-const up = { items: [], seq: 0, dayCache: new Map(), saving: false };
+const up = { items: [], seq: 0, dayCache: new Map(), dates: null, saving: false };
 
 // Accepts 16:30, 16.30, 1630, 9:05 → 24-hour HH:MM (minute precision, never rounded).
 function normTime(v) {
@@ -566,6 +571,13 @@ async function dayFor(date) {
   if (date === state.date) return state.uploads;
   if (!up.dayCache.has(date)) up.dayCache.set(date, api('day?date=' + date).then(d => d.uploads || []).catch(() => []));
   return up.dayCache.get(date);
+}
+/** Sets of this report date and the two days with data before it, to compare a new file with. */
+async function recentSets(date) {
+  if (!isDate(date)) return [];
+  up.dates ||= api('dates').then(d => (d.dates || []).map(x => x.date)).catch(() => []);
+  const before = (await up.dates).filter(d => d < date).sort().slice(-2);
+  return (await Promise.all([...before, date].map(dayFor))).flat();
 }
 async function refreshTimeChips() {
   const date = $('upDate').value;
@@ -605,17 +617,12 @@ function guessGroup(name, cat) {
   return '';
 }
 
-// Report date written in the file name, e.g. "23-12-2569 - e-Parcel Dashboard.xlsx" → 2026-12-23.
-function dateInName(name) {
-  const m = name.match(/(?:^|\D)(\d{1,2})-(\d{1,2})-(25\d{2})(?!\d)/);
-  const d = m ? `${m[3] - 543}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
-  return isDate(d) ? d : '';
-}
 /** slot: stored group (customer code, 'R' + code for parcels to send back) when the file was dropped on a Shopee / TikTok slot. */
 async function addFiles(files, slot = '') {
   if (!window.XLSX) { toast('ยังโหลดตัวอ่าน Excel ไม่เสร็จ กรุณาลองอีกครั้ง'); return; }
   for (const file of files) {
-    const item = { id: ++up.seq, fileName: file.name, size: file.size, status: 'ready', message: '', confirm: false };
+    const saved = file.lastModified ? bangkokNow(new Date(file.lastModified)) : null;
+    const item = { id: ++up.seq, fileName: file.name, size: file.size, status: 'ready', message: '', confirm: false, reviewed: '', found: [], modifiedAt: saved ? `${saved.date}T${saved.time}` : '' };
     try {
       if (file.size > 10 * 1024 * 1024) throw new Error('ไฟล์ใหญ่เกิน 10 MB');
       const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false, raw: /\.csv$/i.test(file.name) });
@@ -648,12 +655,20 @@ function computeItem(item) {
   const sum = item.cols.qty < 0
     ? { valid: false, totalQty: null, totalAmount: null, rowCount: ex.records.length, offices: [], issues: [{ reason: 'ไม่พบคอลัมน์ จำนวน(ชิ้น) — ต้องรวมจากคอลัมน์นี้ ห้ามใช้จำนวนแถว' }], warnings: [], duplicates: [] }
     : summarize(ex.records, { category: item.cat, mode, hasAmount: item.cols.amount >= 0 });
-  const named = dateInName(item.fileName), date = $('upDate').value;
-  if (named && date && named !== date) sum.warnings.unshift({ reason: `ชื่อไฟล์ระบุวันที่ ${thaiDate(named)} แต่กำลังบันทึกเป็นวันที่ ${thaiDate(date)} — กรุณาตรวจสอบ` });
   if (item.cols.code < 0) sum.warnings.unshift({ reason: 'ไม่ได้เลือกคอลัมน์รหัสที่ทำการ' });
   ex.skipped.forEach(s => sum.warnings.push({ line: s.line, reason: s.reason }));
+  const total = ex.skipped.map(s => (s.qty == null || s.qty === '' ? NaN : Number(String(s.qty).replace(/,/g, '')))).filter(Number.isFinite);
+  item.statedTotal = total.length === 1 ? total[0] : null;
+  const seq = detectColumns(item.headers).seq;
+  item.seqs = seq < 0 ? [] : ex.records.map(r => Number(item.raw[r.line - 1]?.[seq] ?? NaN));
   item.mode = mode; item.records = ex.records; item.sum = sum;
 }
+/** The queued file as checks.mjs reads it. */
+const asSet = (it, date, dataAt) => ({
+  category: it.cat, group: it.group, namedGroup: guessGroup(it.fileName, it.cat), reportDate: date, dataAt, fileName: it.fileName, modifiedAt: it.modifiedAt,
+  hasAmount: it.cols.amount >= 0, rows: it.sum.rowCount, seq: it.seqs, statedTotal: it.statedTotal, offices: it.sum.offices,
+  totalQty: it.sum.totalQty, totalAmount: it.sum.totalAmount, repeatedCodes: it.sum.duplicates.length
+});
 
 // Re-evaluate every queued file: totals, matching saved set, duplicates inside the batch, readiness.
 async function refreshQueue() {
@@ -666,18 +681,13 @@ async function refreshQueue() {
     const k = `${it.cat}|${it.group}`;
     keys.set(k, (keys.get(k) || 0) + 1);
   }
-  const print = it => JSON.stringify(it.records?.map(r => [r.code, r.qty]));
-  const byOffice = list => JSON.stringify((list || []).map(o => [o.code, o.qty]).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
-  const savedDay = isDate(date) ? await dayFor(date) : [];
+  const savedDay = isDate(date) ? await dayFor(date) : [], recent = await recentSets(date);
+  const n = bangkokNow(), now = `${n.date}T${n.time}`;
   for (const it of up.items) {
     if (it.status === 'saved' || !it.raw || it.headerRow < 0) continue;
-    // Daily files share one name, so the same file is easily put in two slots.
-    const twin = it.cat === 'movement' && it.records.length ? up.items.find(x => x !== it && x.cat === 'movement' && x.records && print(x) === print(it)) : null;
-    if (twin) it.sum.warnings.unshift({ reason: `ข้อมูลเหมือนกับไฟล์ของ ${groupLabel(twin.group)} ทุกแถว — ตรวจว่าเลือกไฟล์ถูกช่องหรือไม่` });
-    // The same mistake against a set that is already saved for this day, e.g. the backlog file put in the send-back slot.
-    const twinSaved = !twin && it.cat === 'movement' && it.sum.valid && it.sum.offices.length ? savedDay.find(u => u.source === 'upload' && u.category === 'movement' && u.group && u.group !== it.group && byOffice(u.offices) === byOffice(it.sum.offices)) : null;
-    it.twin = twin || twinSaved ? groupLabel((twin || twinSaved).group) : '';
-    if (twinSaved) it.sum.warnings.unshift({ reason: `ข้อมูลเหมือนกับชุด ${groupLabel(twinSaved.group)} ที่บันทึกไว้แล้วทุกที่ทำการ — ตรวจว่าเลือกไฟล์ถูกช่องหรือไม่` });
+    const others = up.items.filter(x => x !== it && x.status !== 'saved' && x.sum?.valid).map(x => asSet(x, date, dataAt));
+    it.checks = it.sum.valid && dataAt ? checkFile(asSet(it, date, dataAt), { saved: recent, queued: others, found: it.found, now }) : null;
+    const open = it.checks && it.checks.signature && it.reviewed !== it.checks.signature; // a tick covers only what was on screen
     const needGroup = CATEGORIES[it.cat].groups.length > 0;
     it.match = dataAt ? existing.find(u => u.source === 'upload' && u.category === it.cat && u.group === it.group && u.dataAt === dataAt) || null : null;
     it.dupInBatch = keys.get(`${it.cat}|${it.group}`) > 1;
@@ -685,7 +695,7 @@ async function refreshQueue() {
       : needGroup && !it.group ? (it.cat === 'movement' ? 'เลือกรหัสลูกค้า' : 'เลือกช่วงวันคงค้าง')
       : it.dupInBatch ? 'ประเภทงานและช่วงวัน/รหัสลูกค้าซ้ำกับไฟล์อื่นในรายการนี้'
       : !dataAt ? 'ระบุวันที่และเวลาของชุดข้อมูล'
-      : it.twin && !it.okTwin ? `ข้อมูลซ้ำกับ ${it.twin} — เปลี่ยนไฟล์ หรือติ๊กยืนยัน`
+      : open ? `พบ ${it.checks.confirm.length} จุดที่ต้องตรวจสอบก่อนบันทึก`
       : it.match && !it.confirm ? 'มีชุดเดิมที่เวลาเดียวกัน — ติ๊กยืนยันเพื่อแทนที่'
       : '';
     if (it.status !== 'error' || it.sum) it.status = it.problem ? 'blocked' : 'ready';
@@ -695,6 +705,16 @@ async function refreshQueue() {
 }
 
 const opt = (v, label, sel) => `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(label)}</option>`;
+const CHECK_LOOK = { ok: ['down', 'check', ''], note: ['warn', 'alert', ' · ควรดู'], confirm: ['up', 'alert', ' · ต้องตรวจ'], na: ['none', 'eye', ' · ตรวจเอง'] };
+function checksHtml(it) {
+  const c = it.checks;
+  if (!c) return '';
+  const notes = c.areas.flatMap(a => a.notes), cls = { confirm: 'issue', note: 'warnline', na: 'sub' };
+  return `<div class="qcheck${c.confirm.length ? ' bad' : ''}"><b>ผลตรวจสอบไฟล์ก่อนบันทึก</b>
+    <div class="qareas">${c.areas.map(a => { const [tone, icon, tail] = CHECK_LOOK[a.state]; return `<span class="pill ${tone}">${ic(icon)}${a.label}${tail}</span>`; }).join('')}</div>
+    ${notes.length ? `<ul class="qlist">${notes.map(n => `<li class="${cls[n.level]}">${esc(n.text)}</li>`).join('')}</ul>` : ''}
+    ${c.confirm.length ? `<label class="check"><input type="checkbox" data-f="reviewed"${it.reviewed === c.signature ? ' checked' : ''}> ตรวจสอบแล้ว ยืนยันว่าไฟล์นี้ถูกต้องและต้องการบันทึก</label>` : ''}</div>`;
+}
 function itemHtml(it) {
   const date = $('upDate').value, dataAt = upDataAt();
   const head = `<div class="qhead"><div class="qfile"><span class="qicon">XLS</span><div><b>${esc(it.fileName)}</b><div class="sub">${it.sheet ? `ชีต ${esc(it.sheet)} · ` : ''}${fmtInt(Math.round((it.size || 0) / 1024))} KB</div></div></div>
@@ -716,7 +736,7 @@ function itemHtml(it) {
       ${isCod ? `<div class="qstat"><b>${fmtMoney(s.totalAmount)}</b><span>เงินค้างส่ง (บาท)</span></div>` : ''}
     </div>
     <div class="qmsg">${badge}${it.message ? ` <span class="${it.status === 'blocked' ? 'issue' : 'sub'}">${esc(it.message)}</span>` : ''}</div>
-    ${it.twin ? `<div class="qmatch"><label class="check"><input type="checkbox" data-f="okTwin"${it.okTwin ? ' checked' : ''}> ตรวจแล้วว่าเป็นไฟล์ของช่องนี้จริง ถึงข้อมูลจะเหมือนกับ ${esc(it.twin)}</label></div>` : ''}
+    ${checksHtml(it)}
     ${it.match ? `<div class="qmatch"><b>ชุดเดิมที่ตรงกัน:</b> ${esc(comboLabel(it.cat + '|' + it.group))} · ${esc(thaiDate(date, true))} ${esc(timeLabel(dataAt, date))} น. · ${fmtInt(it.match.totalQty)} ชิ้น · ${fmtInt(it.match.rowCount)} แถว · ไฟล์ ${esc(it.match.fileName || '—')} · บันทึกเมื่อ ${esc(bkkTime(it.match.uploadedAt).time || '—')} น.
       <label class="check"><input type="checkbox" data-f="confirm"${it.confirm ? ' checked' : ''}> ยืนยันแทนที่ชุดเดิมด้วยไฟล์นี้</label></div>` : ''}
     ${s.issues.length ? `<div class="issue"><b>ข้อมูลจำนวนชิ้นไม่ถูกต้อง ${fmtInt(s.issues.length)} รายการ</b></div>${list(s.issues, 'issue')}` : ''}
@@ -751,7 +771,7 @@ async function saveAll() {
     try {
       const res = await api('upload', { method: 'POST', body: JSON.stringify({
         category: it.cat, group: CATEGORIES[it.cat].groups.length ? it.group : '', reportDate: date, dataAt,
-        fileName: it.fileName, countMode: it.mode, hasAmount: it.cols.amount >= 0, replace: !!(it.match && it.confirm),
+        fileName: it.fileName, countMode: it.mode, hasAmount: it.cols.amount >= 0, replace: !!(it.match && it.confirm), accept: it.checks?.repeats || [],
         records: it.records.map(r => ({ line: r.line, code: r.code, name: r.name, qty: r.qty, amount: r.amount }))
       }) });
       it.status = 'saved'; ok++;
@@ -759,12 +779,13 @@ async function saveAll() {
     } catch (e) {
       fail++;
       it.status = 'blocked';
-      it.message = e.status === 409 ? 'มีชุดเดิมที่ตรงกัน กรุณาตรวจและยืนยันการแทนที่' : e.status === 401 ? 'หมดเวลาเข้าสู่ระบบ กรุณาเข้าสู่ระบบใหม่' : `บันทึกไม่สำเร็จ: ${e.message}`;
+      if (e.data?.duplicates) it.found = e.data.duplicates;
+      it.message = e.data?.duplicates ? 'ยังไม่ได้บันทึก: ข้อมูลเหมือนกับชุดที่มีอยู่แล้วในระบบ' : e.status === 409 ? 'มีชุดเดิมที่ตรงกัน กรุณาตรวจและยืนยันการแทนที่' : e.status === 401 ? 'หมดเวลาเข้าสู่ระบบ กรุณาเข้าสู่ระบบใหม่' : `บันทึกไม่สำเร็จ: ${e.message}`;
       if (e.status === 401) { await checkSession(); break; }
     }
   }
   up.saving = false;
-  up.dayCache.clear();
+  up.dayCache.clear(); up.dates = null;
   toast(`บันทึกสำเร็จ ${ok} ไฟล์${fail ? ` · ไม่สำเร็จ ${fail} ไฟล์` : ''}`);
   if (ok) {
     state.date = date; state.viewAt = ''; state.customBase = '';
@@ -805,11 +826,11 @@ function initUpload() {
     const it = itemOf(e.target);
     if (!it) return;
     const f = e.target.dataset.f, col = e.target.dataset.col;
-    if (f === 'cat') { it.cat = e.target.value; it.group = guessGroup(it.fileName, it.cat); it.confirm = it.okTwin = false; }
-    else if (f === 'group') { it.group = e.target.value; it.confirm = it.okTwin = false; }
+    if (f === 'cat') { it.cat = e.target.value; it.group = guessGroup(it.fileName, it.cat); it.confirm = false; it.reviewed = ''; it.found = []; }
+    else if (f === 'group') { it.group = e.target.value; it.confirm = false; it.reviewed = ''; it.found = []; }
     else if (f === 'confirm') it.confirm = e.target.checked;
-    else if (f === 'okTwin') it.okTwin = e.target.checked;
-    else if (col) it.cols[col] = Number(e.target.value);
+    else if (f === 'reviewed') it.reviewed = e.target.checked ? it.checks?.signature || '' : '';
+    else if (col) { it.cols[col] = Number(e.target.value); it.reviewed = ''; it.found = []; }
     it.message = '';
     refreshQueue();
   });

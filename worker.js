@@ -1,6 +1,7 @@
 import {
   CATEGORIES, MAX_ROWS, isDate, isDateTime, validGroup, normalizeGroup, summarize, detectColumns, addDays
 } from './public/js/core.mjs';
+import { duplicateLevel, setKey } from './public/js/checks.mjs';
 
 // Tables are created on demand (Workers Builds deploys code only and does not run D1 migrations).
 // The legacy `snapshots` / `snapshot_chunks` tables are never modified; their rows are read as hourly history.
@@ -227,6 +228,13 @@ async function saveUpload(request, env) {
 
   const existing = await env.DB.prepare('SELECT * FROM report_uploads WHERE category = ? AND aging_group = ? AND report_date = ? AND data_at = ?').bind(category, group, reportDate, dataAt).first();
   if (existing && !replace) return json({ error: 'มีชุดข้อมูลที่ตรงกันอยู่แล้ว', existing: uploadFromRow(existing) }, 409);
+
+  // The same pieces at every office as another stored set: one file saved twice. Saved only when the admin accepted that very set.
+  const accept = new Set(Array.isArray(input.accept) ? input.accept.map(String) : []);
+  const mine = { category, group, reportDate, dataAt, offices: sum.offices, totalAmount: sum.totalAmount };
+  const like = await env.DB.prepare('SELECT * FROM report_uploads WHERE total_qty = ? AND office_count = ? ORDER BY data_at DESC LIMIT 200').bind(sum.totalQty, sum.offices.length).all();
+  const duplicates = like.results.map(uploadFromRow).filter(u => setKey(u) !== setKey(mine) && !accept.has(setKey(u)) && duplicateLevel(mine, u) === 'confirm');
+  if (duplicates.length) return json({ error: 'ข้อมูลเหมือนกับชุดที่บันทึกไว้แล้วทุกที่ทำการ', duplicates: duplicates.slice(0, 5).map(u => ({ category: u.category, group: u.group, reportDate: u.reportDate, dataAt: u.dataAt, totalQty: u.totalQty, officeCount: u.officeCount })) }, 409);
 
   const uploadedAt = new Date().toISOString();
   const args = [category, group, reportDate, dataAt, uploadedAt, String(input.fileName || '').slice(0, 200), mode, sum.totalQty, sum.totalAmount, sum.rowCount, sum.offices.length, JSON.stringify(sum.warnings.slice(0, 50)), JSON.stringify(sum.offices), adminUser(env)];

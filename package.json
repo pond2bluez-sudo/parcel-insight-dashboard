@@ -1,9 +1,9 @@
-﻿{
+{
   "name": "parcel-insight-dashboard",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/core.test.mjs tests/worker.test.mjs",
+    "test": "node --test tests/core.test.mjs tests/worker.test.mjs tests/checks.test.mjs",
     "dev": "node dev/server.mjs 8787",
     "deploy": "wrangler deploy"
   }

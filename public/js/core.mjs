@@ -179,7 +179,7 @@ export function extractRecords(rawMatrix, textMatrix = rawMatrix, columns = null
       amount: pick('amount', raw)
     };
     const label = text(pick('seq', raw)) + ' ' + rec.name + ' ' + rec.code;
-    if (!rec.code && /รวม|total/i.test(label)) { skipped.push({ line: i + 1, reason: 'แถวยอดรวมท้ายตาราง (ไม่นำมารวมซ้ำ)' }); continue; }
+    if (!rec.code && /รวม|total/i.test(label)) { skipped.push({ line: i + 1, reason: 'แถวยอดรวมท้ายตาราง (ไม่นำมารวมซ้ำ)', qty: rec.qty }); continue; }
     records.push(rec);
   }
   return { headerRow: hr, headers, columns: cols, records, skipped };

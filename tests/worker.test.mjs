@@ -107,6 +107,19 @@ test('legacy hourly snapshots are preserved and read as HH:00 sets', async () =>
   assert.ok(dates.includes('2026-12-20') && dates.includes(D));
 });
 
+test('the same data under another code, time or day is refused until that very set is accepted', async () => {
+  const day = '2026-11-02', records = [1, 2, 3, 4].map((q, i) => ({ line: i + 2, code: String(50100 + i * 10), name: '', qty: q + 70 }));
+  const base = { category: 'movement', group: '191226', reportDate: day, dataAt: day + 'T12:43', fileName: 't.xlsx', records };
+  assert.equal((await call('upload', base)).status, 200);
+  const again = { ...base, group: '89759', dataAt: day + 'T12:50' };
+  const no = await call('upload', again);
+  assert.equal(no.status, 409);
+  assert.deepEqual(no.data.duplicates.map(d => [d.group, d.dataAt]), [['191226', day + 'T12:43']]);
+  assert.equal((await call('upload', { ...again, reportDate: '2026-11-09', dataAt: '2026-11-09T09:00' })).status, 409);
+  assert.equal((await call('upload', { ...again, accept: ['movement|191227|' + day + '|' + day + 'T12:43'] })).status, 409);
+  assert.equal((await call('upload', { ...again, accept: ['movement|191226|' + day + '|' + day + 'T12:43'] })).status, 200);
+});
+
 test('delete a set', async () => {
   const day = (await call('day?date=' + D)).data.uploads;
   const target = day.find(u => u.dataAt.endsWith('16:45') && u.group === '5');
