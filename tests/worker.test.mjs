@@ -82,7 +82,13 @@ test('server rejects invalid quantities, wrong groups, bad times and row-count t
   assert.equal((await call('upload', { category: 'cod', group: '1', reportDate: D, dataAt: `${D}T25:00`, records: rec(1) })).status, 400);
   assert.equal((await call('upload', { category: 'cod', group: '1', reportDate: D, dataAt: '2026-12-25T09:00', records: rec(1) })).status, 400);
   assert.equal((await call('upload', { category: 'return', group: '1-4', reportDate: D, dataAt: `${D}T17:00`, countMode: 'rowcount', records: rec(5) })).status, 422);
-  assert.equal((await call('upload', { category: 'movement', group: '', reportDate: D, dataAt: '2026-12-22T00:20', countMode: 'rowcount', records: [{ code: '1' }, { code: '1' }] })).data.totalQty, 2);
+  const ship = { category: 'movement', reportDate: D, dataAt: '2026-12-22T00:20' };
+  assert.equal((await call('upload', { ...ship, group: '', records: rec(5) })).status, 400); // a customer code is required
+  assert.equal((await call('upload', { ...ship, group: '1-4', records: rec(5) })).status, 400);
+  assert.equal((await call('upload', { ...ship, group: '89759', countMode: 'rowcount', records: rec(5) })).status, 422);
+  for (const [group, qty] of [['89759', 12], ['191226', 5], ['191227', 3]]) assert.equal((await call('upload', { ...ship, group, records: rec(qty, '57701') })).data.totalQty, qty);
+  const saved = (await call('day?date=' + D)).data.uploads.filter(u => u.category === 'movement');
+  assert.deepEqual(saved.map(u => [u.group, u.totalQty]).sort(), [['191226', 5], ['191227', 3], ['89759', 12]]);
 });
 
 test('legacy hourly snapshots are preserved and read as HH:00 sets', async () => {

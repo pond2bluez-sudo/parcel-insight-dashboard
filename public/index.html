@@ -23,7 +23,7 @@
       <button class="nav active" data-cat="all"><span class="navicon" data-ic="grid"></span><span>ภาพรวมทั้งหมด</span></button>
       <button class="nav" data-cat="cod"><span class="navicon" data-ic="cash"></span><span>COD Reminder</span></button>
       <button class="nav" data-cat="return"><span class="navicon" data-ic="ret"></span><span>Return Minder</span></button>
-      <button class="nav" data-cat="movement"><span class="navicon" data-ic="swap"></span><span>Movement Notifications</span></button>
+      <button class="nav" data-cat="movement"><span class="navicon" data-ic="bag"></span><span>Shopee / TikTok</span></button>
     </nav>
     <div class="sideinfo">
       <div class="clocklabel">เวลาประเทศไทย</div>
@@ -63,7 +63,7 @@
         <label>ช่วงวันคงค้าง</label>
         <div class="chips" id="groupChips"></div>
       </div>
-      <div class="field">
+      <div class="field" id="compareField">
         <label>รูปแบบการเปรียบเทียบ</label>
         <div class="segmented" id="compareMode">
           <button data-mode="previous" class="active">A · ครั้งก่อน</button>
@@ -111,6 +111,16 @@
       </article>
     </section>
 
+    <section class="shcards hidden" id="shipTotals" aria-label="ยอดคงค้าง Shopee และ TikTok"></section>
+    <section class="grid2 shtops hidden" id="shipTop" aria-label="Top 10 Shopee และ TikTok"></section>
+    <section class="card hidden" id="shipProv">
+      <div class="tablehead">
+        <div class="withic"><span class="hic red" data-ic="office"></span><h2>ปณ. ปลายทาง แยกตามสังกัด ปจ.</h2><p class="sub" id="shipProvSub">—</p></div>
+        <div class="tools"><button class="btn ghost" id="shipCsv"><i data-ic="download"></i>CSV</button></div>
+      </div>
+      <div class="shprovs" id="shipProvGrid"></div>
+    </section>
+
     <section class="kpis" id="kpis" aria-label="ตัวชี้วัดหลัก"></section>
     <div class="kpinote" id="kpiNote"></div>
 
@@ -131,7 +141,7 @@
       </article>
     </section>
 
-    <section class="card">
+    <section class="card" id="trendCard">
       <div class="tablehead">
         <div class="withic"><span class="hic navy" data-ic="table"></span><h2>สรุปแนวโน้มระหว่างวัน</h2><p class="sub" id="trendSub">—</p></div>
         <div class="tools"><input class="search" id="trendSearch" placeholder="ค้นหาเวลา / หมายเหตุ…" aria-label="ค้นหาในตารางแนวโน้ม"><button class="btn ghost" id="trendCsv"><i data-ic="download"></i>CSV</button></div>
@@ -139,7 +149,7 @@
       <div class="scroll"><table class="table" id="trendTable"></table></div>
     </section>
 
-    <section class="card">
+    <section class="card" id="officeCard">
       <div class="tablehead">
         <div class="withic"><span class="hic navy" data-ic="office"></span><h2 id="officeTitle">ที่ทำการคงค้าง</h2><p class="sub" id="officeSub">—</p></div>
         <div class="tools"><input class="search" id="officeSearch" placeholder="ค้นหารหัสหรือชื่อที่ทำการ…" aria-label="ค้นหาที่ทำการ"><button class="btn ghost" id="officeCsv"><i data-ic="download"></i>CSV</button></div>
@@ -162,6 +172,10 @@
       </div>
       <div class="formrow"><span class="sub">ใช้เวลาเดียวกับรอบที่มีอยู่:</span><span class="chips" id="upTimeChips"></span></div>
       <div class="stephead"><span class="stepno">2</span>เลือกไฟล์ แล้วตรวจประเภทงานและช่วงวันคงค้างของแต่ละไฟล์</div>
+      <div class="shslothead"><b>Shopee / TikTok ประจำวัน (3 ไฟล์)</b><span class="sub">ในไฟล์ไม่มีรหัสลูกค้า จึงต้องเลือกไฟล์ให้ตรงช่อง</span></div>
+      <div class="shslots" id="upSlots"></div>
+      <input type="file" id="upSlotFile" accept=".xlsx,.xls,.csv" hidden>
+      <div class="shslothead"><b>COD / Return</b></div>
       <div class="dropzone" id="upDrop" tabindex="0" role="button" aria-label="เลือกไฟล์ Excel">
         <div class="dropicon">⇪</div>
         <div><b>ลากไฟล์ Excel มาวางที่นี่</b> หรือคลิกเพื่อเลือก</div>
@@ -189,7 +203,7 @@
         <div class="purgeform">
           <div class="field"><label for="purgeFrom">ตั้งแต่วันที่รายงาน</label><input type="date" id="purgeFrom"></div>
           <div class="field"><label for="purgeTo">ถึงวันที่รายงาน</label><input type="date" id="purgeTo"></div>
-          <div class="field"><label for="purgeCat">ประเภทงาน</label><select id="purgeCat"><option value="">ทุกประเภท</option><option value="cod">COD</option><option value="return">Return</option><option value="movement">Movement</option></select></div>
+          <div class="field"><label for="purgeCat">ประเภทงาน</label><select id="purgeCat"><option value="">ทุกประเภท</option><option value="cod">COD</option><option value="return">Return</option><option value="movement">Shopee / TikTok</option></select></div>
           <button class="btn ghost" type="button" id="purgeCheck"><i data-ic="search"></i>ตรวจสอบก่อนลบ</button>
         </div>
         <div class="formrow"><span class="sub">เลือกเร็ว:</span><span class="chips" id="purgeQuick"><button class="chip" type="button" data-keep="30">เก่ากว่า 30 วัน</button><button class="chip" type="button" data-keep="60">เก่ากว่า 60 วัน</button><button class="chip" type="button" data-keep="90">เก่ากว่า 90 วัน</button></span></div>
@@ -205,7 +219,7 @@
   <button class="active" data-cat="all"><b data-ic="grid"></b>ภาพรวม</button>
   <button data-cat="cod"><b data-ic="cash"></b>COD</button>
   <button data-cat="return"><b data-ic="ret"></b>Return</button>
-  <button data-cat="movement"><b data-ic="swap"></b>Movement</button>
+  <button data-cat="movement"><b data-ic="bag"></b>Shopee/TikTok</button>
 </nav>
 
 <div class="modalback" id="loginBack">

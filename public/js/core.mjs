@@ -1,20 +1,39 @@
 // Parcel Insight — shared report logic (browser, Worker and tests).
 // All times are Asia/Bangkok wall-clock values (UTC+7, no daylight saving).
 
+// Shopee / TikTok reports arrive as one Excel file per customer code. The file itself does not carry the code.
+export const BRANDS = { shopee: { label: 'Shopee' }, tiktok: { label: 'TikTok' } };
+export const SHIPPERS = [
+  { code: '89759', brand: 'shopee', name: 'SHOPEE', kind: '' },
+  { code: '191226', brand: 'tiktok', name: 'Thai Happy Logistics Ltd.(DropOff)', kind: 'DropOff' },
+  { code: '191227', brand: 'tiktok', name: 'Thai Happy Logistics Ltd.(PickUp)', kind: 'PickUp' }
+];
+// Province office (ปจ.) by the first two digits of the office code; delivery centres (DB, e.g. 57701) follow their province.
+const PROVINCES = [['50', 'ปจ.เชียงใหม่'], ['51', 'ปจ.ลำพูน'], ['52', 'ปจ.ลำปาง'], ['53', 'ปจ.อุตรดิตถ์'], ['54', 'ปจ.แพร่'], ['55', 'ปจ.น่าน'], ['56', 'ปจ.พะเยา'], ['57', 'ปจ.เชียงราย'], ['58', 'ปจ.แม่ฮ่องสอน']];
+export const NO_PROVINCE = 'ไม่พบสังกัด';
+export function provinceOf(code) {
+  const c = String(code ?? '').trim();
+  return (/^\d{5}$/.test(c) && PROVINCES.find(p => c.startsWith(p[0]))?.[1]) || NO_PROVINCE;
+}
+
+// The internal key stays 'movement' (stored data and the database constraint use it).
 export const CATEGORIES = {
   cod: { label: 'COD Reminder', short: 'COD', groups: ['1', '2-4', '5'], money: true, requireQty: true },
   return: { label: 'Return Minder', short: 'Return', groups: ['1-4', '5', '6-7', '8-14', '15'], money: false, requireQty: true },
-  movement: { label: 'Movement Notifications', short: 'Movement', groups: [], money: false, requireQty: false }
+  movement: { label: 'Shopee / TikTok', short: 'Shopee/TikTok', groups: SHIPPERS.map(s => s.code), money: false, requireQty: false }
 };
 export const CATEGORY_KEYS = Object.keys(CATEGORIES);
 export const MAX_ROWS = 20000;
 
 export function groupLabel(group) {
+  const s = SHIPPERS.find(x => x.code === group);
+  if (s) return `${BRANDS[s.brand].label} ${s.code}${s.kind ? ' ' + s.kind : ''}`;
   return group ? `${group.replace('-', '–')} วัน` : 'ไม่แยกช่วงวัน';
 }
 export function comboLabel(combo) {
   const [cat, group] = combo.split('|');
   const c = CATEGORIES[cat];
+  if (cat === 'movement' && group) return groupLabel(group);
   return (c ? c.short : cat) + (group ? ` ${groupLabel(group)}` : '');
 }
 // Legacy rows stored "คงค้าง 2-4 วัน"; new data stores "2-4".
@@ -159,7 +178,7 @@ export function extractRecords(rawMatrix, textMatrix = rawMatrix, columns = null
 }
 
 /**
- * Validate records and total them. mode 'quantity' sums จำนวน(ชิ้น); mode 'rowcount' (Movement only) counts one row as one item.
+ * Validate records and total them. mode 'quantity' sums จำนวน(ชิ้น); mode 'rowcount' (old Movement sets only) counts one row as one item.
  * Never falls back to row count for COD / Return.
  */
 export function summarize(records, { category, mode = 'quantity', hasAmount = false } = {}) {
@@ -258,7 +277,7 @@ function mismatchReason(cur, base) {
   const parts = [];
   if (onlyBase.length) parts.push(`${base.label} มี ${onlyBase.map(comboLabel).join(', ')} แต่ ${cur.label} ไม่มี`);
   if (onlyCur.length) parts.push(`${cur.label} มี ${onlyCur.map(comboLabel).join(', ')} แต่ ${base.label} ไม่มี`);
-  return (sameCats ? 'ช่วงวันคงค้างของสองช่วงไม่ตรงกัน: ' : 'หมวดข้อมูลของสองช่วงไม่ครบเท่ากัน: ') + parts.join(' · ');
+  return (sameCats ? (curCats.has('movement') && curCats.size === 1 ? 'รหัสลูกค้าของสองช่วงไม่ตรงกัน: ' : 'ช่วงวันคงค้างของสองช่วงไม่ตรงกัน: ') : 'หมวดข้อมูลของสองช่วงไม่ครบเท่ากัน: ') + parts.join(' · ');
 }
 
 /**
@@ -401,18 +420,60 @@ export function mergeOffices(groups) {
   }
   return [...m.values()];
 }
-// Per-office overview for the dashboard: COD pieces + money, Return pieces (+ critical 8-15 days), Movement pieces.
+/* ---------- Shopee / TikTok ---------- */
+/**
+ * One day's Shopee / TikTok report. Every customer code uses its own latest set (at or before `at`), so files saved at
+ * different minutes still make one report; two sets of the same code are never added together.
+ * Null when the day has no set with a customer code.
+ */
+export function shipperReport(uploads, at = '') {
+  const list = (uploads || []).filter(u => u.category === 'movement' && (!at || u.dataAt <= at));
+  const sources = SHIPPERS.map(s => {
+    const upload = list.filter(u => u.group === s.code).sort((a, b) => (a.dataAt < b.dataAt ? 1 : -1))[0] || null;
+    return { ...s, upload, qty: upload ? upload.totalQty : null };
+  });
+  if (!sources.some(s => s.upload)) return null;
+  const add = (a, b) => (b == null ? a : (a ?? 0) + b);
+  const brands = {}, offices = new Map();
+  for (const key of Object.keys(BRANDS)) {
+    const own = sources.filter(s => s.brand === key), m = new Map();
+    for (const s of own) if (s.qty != null) for (const o of s.upload.offices || []) {
+      const x = m.get(o.code) || { code: o.code, name: o.name || '', province: provinceOf(o.code), qty: 0 };
+      x.qty += o.qty; if (!x.name) x.name = o.name || '';
+      m.set(o.code, x);
+      const y = offices.get(o.code) || { code: o.code, name: '', province: x.province, shopee: 0, tiktok: 0, total: 0 };
+      y[key] += o.qty; y.total += o.qty; if (!y.name) y.name = o.name || '';
+      offices.set(o.code, y);
+    }
+    brands[key] = { sources: own, qty: own.reduce((t, s) => add(t, s.qty), null), offices: [...m.values()].sort((a, b) => b.qty - a.qty || a.code.localeCompare(b.code)) };
+  }
+  const all = [...offices.values()].filter(o => o.total > 0).sort((a, b) => b.total - a.total || a.code.localeCompare(b.code));
+  const provinces = [...PROVINCES.map(p => p[1]), NO_PROVINCE].map(name => {
+    const own = all.filter(o => o.province === name), sum = k => own.reduce((t, o) => t + o[k], 0);
+    return { name, offices: own, shopee: sum('shopee'), tiktok: sum('tiktok'), total: sum('total') };
+  }).filter(p => p.offices.length);
+  return {
+    brands, offices: all, provinces,
+    total: sources.reduce((t, s) => add(t, s.qty), null),
+    missing: sources.filter(s => s.qty == null).map(s => groupLabel(s.code)),
+    dataAt: sources.filter(s => s.upload).map(s => s.upload.dataAt).sort().pop()
+  };
+}
+
+// Per-office overview for the dashboard: COD pieces + money, Return pieces (+ critical 8-15 days), and Shopee / TikTok pieces.
+// Shopee / TikTok pieces are shown beside COD and Return but left out of `total`: the same parcel can also be a Return item.
 // Each category uses its own latest data time (at or before `at`); values from different times are never added
 // within one category, and categories are shown side by side rather than summed into one backlog figure.
 export function officeOverview(uploads, at = '') {
   const cod = groupSnapshot(uploads, 'cod', at);
   const ret = groupSnapshot(uploads, 'return', at);
-  const movList = (uploads || []).filter(u => u.category === 'movement' && (!at || u.dataAt <= at));
+  const ship = shipperReport(uploads, at);
+  const movList = ship ? [] : (uploads || []).filter(u => u.category === 'movement' && (!at || u.dataAt <= at)); // old sets without a customer code
   const movAt = movList.length ? movList.map(u => u.dataAt).sort().pop() : '';
   const movUps = movList.filter(u => u.dataAt === movAt && u.totalQty != null);
   const m = new Map();
   const row = (o) => {
-    const r = m.get(o.code) || { code: o.code, name: o.name || '', codQty: 0, codAmount: null, retQty: 0, retCrit: 0, movQty: 0 };
+    const r = m.get(o.code) || { code: o.code, name: o.name || '', codQty: 0, codAmount: null, retQty: 0, retCrit: 0, movQty: 0, shopee: 0, tiktok: 0 };
     if (!r.name && o.name) r.name = o.name;
     m.set(o.code, r);
     return r;
@@ -423,13 +484,15 @@ export function officeOverview(uploads, at = '') {
     for (const o of g.offices) { const r = row(o); r.retQty += o.qty; if (g.group === '8-14' || g.group === '15') r.retCrit += o.qty; }
   }
   for (const u of movUps) for (const o of u.offices || []) row(o).movQty += o.qty;
-  const rows = [...m.values()].map(r => ({ ...r, total: r.codQty + r.retQty + r.movQty }))
+  if (ship) for (const o of ship.offices) { const r = row(o); r.shopee = o.shopee; r.tiktok = o.tiktok; }
+  const rows = [...m.values()].map(r => ({ ...r, total: r.codQty + r.retQty }))
     .sort((a, b) => b.total - a.total || (b.codAmount || 0) - (a.codAmount || 0) || a.code.localeCompare(b.code));
   const crit = ret ? ret.groups.filter(g => (g.group === '8-14' || g.group === '15') && !g.missing && !g.invalid).reduce((s, g) => s + g.qty, 0) : 0;
   return {
     rows,
     cod: cod && { dataAt: cod.dataAt, qty: cod.totalQty, amount: cod.totalAmount, complete: cod.complete },
     ret: ret && { dataAt: ret.dataAt, qty: ret.totalQty, crit, complete: ret.complete },
+    ship: ship && { dataAt: ship.dataAt, shopee: ship.brands.shopee.qty, tiktok: ship.brands.tiktok.qty, missing: ship.missing },
     mov: movAt ? { dataAt: movAt, qty: movUps.reduce((s, u) => s + u.totalQty, 0) } : null
   };
 }

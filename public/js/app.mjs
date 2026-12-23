@@ -8,6 +8,7 @@ import { renderBreakdown, initBreakdown } from './breakdown.mjs';
 import { ic, hydrateIcons } from './icons.mjs';
 import { initTheme, initFontSize, initPrint, isDark } from './theme.mjs';
 import { initCapture } from './capture.mjs';
+import { renderShippers, renderSlots, initShippers } from './shippers.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -16,7 +17,7 @@ const COLORS_LIGHT = { all: '#0f2a5f', cod: '#e2231a', return: '#1d4ed8', moveme
 const COLORS_DARK = { all: '#c7d2fe', cod: '#ff5a4f', return: '#60a5fa', movement: '#fbbf24' };
 const COLORS = new Proxy({}, { get: (_, k) => (isDark() ? COLORS_DARK : COLORS_LIGHT)[k] });
 const GROUP_COLORS = ['#e2231a', '#1d4ed8', '#f59e0b', '#0d9488', '#7c3aed'];
-const TITLES = { all: 'ภาพรวมทั้งหมด', cod: 'COD Reminder', return: 'Return Minder', movement: 'Movement Notifications' };
+const TITLES = { all: 'ภาพรวมทั้งหมด', cod: 'COD Reminder', return: 'Return Minder', movement: 'Shopee / TikTok' };
 
 const state = {
   date: bangkokNow().date, category: 'all', group: '', mode: 'previous', customBase: '', viewAt: '',
@@ -86,7 +87,10 @@ async function load() {
 }
 
 /* ---------- derived data ---------- */
-function scope() { return scopeUploads(state.uploads, { category: state.category, group: state.group }); }
+// The overview adds up COD and Return only. Shopee / TikTok files come once a day and may hold the same parcels as Return,
+// so mixing them in would double count and leave most times of the day incomplete.
+const overviewUploads = () => state.uploads.filter(u => u.category !== 'movement');
+function scope() { return state.category === 'all' ? overviewUploads() : scopeUploads(state.uploads, { category: state.category, group: state.group }); }
 function scopePoints() { return buildPoints(scope(), state.date); }
 
 /* ---------- render ---------- */
@@ -95,7 +99,7 @@ function render() {
   $('thaiDate').textContent = thaiDate(state.date);
   $('todayBadge').classList.toggle('hidden', state.date !== today);
   $('eyebrow').textContent = TITLES[state.category];
-  $('title').textContent = state.category === 'all' ? 'รายงานงานคงค้างระหว่างวัน' : `${TITLES[state.category]} · งานคงค้างระหว่างวัน`;
+  $('title').textContent = state.category === 'all' ? 'รายงานงานคงค้างระหว่างวัน' : state.category === 'movement' ? 'รายงานชิ้นงานคงค้าง Shopee และ TikTok' : `${TITLES[state.category]} · งานคงค้างระหว่างวัน`;
   $('viewDate').value = state.date;
   renderToolbar();
   const points = scopePoints();
@@ -106,21 +110,27 @@ function render() {
   renderExec();
   renderKpis(points);
   renderBreakdown({ uploads: state.uploads, category: state.category, viewAt: state.viewAt, date: state.date });
+  const ship = renderShippers({ uploads: state.uploads, category: state.category, viewAt: state.viewAt, date: state.date });
+  // Shopee / TikTok normally has one round a day: the intraday sections appear once there is something to compare.
+  const intraday = !ship || points.length > 1;
+  ['kpis', 'kpiNote', 'trendGrid', 'trendCard', 'officeCard', 'compareField'].forEach(id => $(id).classList.toggle('hidden', !intraday));
+  $('topCard').classList.toggle('hidden', !!ship); // the page has its own two Top 10 lists
+  if (ship) $('trendGrid').classList.add('solo');
   renderTrend(rows);
   renderOffices(points, rows);
-  renderChart(); // after Top 10: the chart fills the height that card gives the row
+  if (intraday) renderChart(); // after Top 10: the chart fills the height that card gives the row
   if (state.category === 'all') renderOfficeOverview();
   else { $('officeSummary').classList.add('hidden'); $('officeTable').classList.remove('ovtable'); $('officeTitle').textContent = 'ที่ทำการคงค้าง'; }
   renderSets();
-  const n = scope().length;
+  const n = scope().length, shipSets = state.category === 'all' ? state.uploads.length - n : 0;
   $('statusLine').textContent = n
-    ? `${thaiDate(state.date)} · ${n} ชุดข้อมูล · ${points.length} ช่วงเวลา`
+    ? `${thaiDate(state.date)} · ${n} ชุดข้อมูล · ${points.length} ช่วงเวลา${shipSets ? ` · Shopee/TikTok ${shipSets} ชุด` : ''}`
     : `ไม่มีข้อมูล${state.category === 'all' ? '' : ' ' + TITLES[state.category]}${state.group ? ' ' + groupLabel(state.group) : ''} ในวันที่ ${thaiDate(state.date)}`;
 }
 
 function renderToolbar() {
   const groups = CATEGORIES[state.category]?.groups || [];
-  $('groupField').classList.toggle('hidden', !groups.length);
+  $('groupField').classList.toggle('hidden', !groups.length || state.category === 'movement');
   $('groupChips').replaceChildren(...['', ...groups].map(g => {
     const b = document.createElement('button');
     b.className = 'chip' + (state.group === g ? ' active' : '');
@@ -184,13 +194,13 @@ function renderKpis(points) {
 }
 
 function seriesFor(cat, group, key, label, color) {
-  const pts = buildPoints(scopeUploads(state.uploads, { category: cat, group }), state.date);
+  const pts = buildPoints(cat === 'all' ? overviewUploads() : scopeUploads(state.uploads, { category: cat, group }), state.date);
   return { key, label, color, points: pts };
 }
 function renderChart() {
   let series;
   if (state.category === 'all') {
-    series = [seriesFor('all', '', 'all', 'รวมทุกหมวด', COLORS.all), ...CATEGORY_KEYS.map(c => seriesFor(c, '', c, CATEGORIES[c].short, COLORS[c]))];
+    series = [seriesFor('all', '', 'all', 'รวม COD + Return', COLORS.all), ...CATEGORY_KEYS.map(c => seriesFor(c, '', c, CATEGORIES[c].short, COLORS[c]))];
   } else if (state.group) {
     series = [seriesFor(state.category, state.group, state.group, `${CATEGORIES[state.category].short} ${groupLabel(state.group)}`, COLORS[state.category])];
   } else {
@@ -330,7 +340,7 @@ function officePage(rows) {
 
 /* ---------- dashboard office overview (COD + Return per office) ---------- */
 const oview = { sort: 'total', dir: -1 };
-const OV_COLS = [['code', 'รหัส', ''], ['name', 'ชื่อที่ทำการ', ''], ['codQty', 'COD (ชิ้น)', 'num'], ['codAmount', 'COD เงินค้างส่ง (บาท)', 'num'], ['retQty', 'Return (ชิ้น)', 'num'], ['retCrit', 'วิกฤต 8-15 วัน', 'num'], ['movQty', 'Movement (ชิ้น)', 'num'], ['total', 'รวมชิ้นงาน', 'num']];
+const OV_COLS = [['code', 'รหัส', ''], ['name', 'ชื่อที่ทำการ', ''], ['codQty', 'COD (ชิ้น)', 'num'], ['codAmount', 'COD เงินค้างส่ง (บาท)', 'num'], ['retQty', 'Return (ชิ้น)', 'num'], ['retCrit', 'วิกฤต 8-15 วัน', 'num'], ['total', 'รวม COD + Return', 'num'], ['shopee', 'Shopee (ชิ้น)', 'num'], ['tiktok', 'TikTok (ชิ้น)', 'num'], ['movQty', 'Movement เดิม (ชิ้น)', 'num']];
 function overviewRows() {
   const v = officeOverview(state.uploads, state.viewAt);
   const q = $('officeSearch').value.trim().toLowerCase();
@@ -346,18 +356,19 @@ function renderOfficeOverview() {
   const { v, rows } = overviewRows();
   state.overviewRows = rows;
   const at = x => (x ? timeLabel(x.dataAt, state.date) + ' น.' : '—');
-  const cols = OV_COLS.filter(c => c[0] !== 'movQty' || v.mov);
-  $('officeTitle').textContent = 'ที่ทำการคงค้าง — ภาพรวม COD และ Return';
-  $('officeSub').textContent = 'แต่ละหมวดใช้ชุดข้อมูลเวลาล่าสุดของหมวดนั้น (หรือเวลาที่เลือก) · คลิกหัวตารางเพื่อเรียงลำดับ';
-  const TILE_IC = { cod: 'box', money: 'cash', ret: 'ret', mov: 'swap', ofc: 'office' };
+  const cols = OV_COLS.filter(c => (c[0] === 'movQty' ? v.mov : c[0] === 'shopee' || c[0] === 'tiktok' ? v.ship : true));
+  $('officeTitle').textContent = 'ที่ทำการคงค้าง — ภาพรวม COD และ Return' + (v.ship ? ' · Shopee / TikTok' : '');
+  $('officeSub').textContent = 'แต่ละหมวดใช้ชุดข้อมูลเวลาล่าสุดของหมวดนั้น (หรือเวลาที่เลือก) · คลิกหัวตารางเพื่อเรียงลำดับ' + (v.ship ? ' · Shopee / TikTok แสดงแยก ไม่รวมในยอดรวม เพราะอาจเป็นชิ้นเดียวกับ Return' : '');
+  const TILE_IC = { cod: 'box', money: 'cash', ret: 'ret', mov: 'swap', shopee: 'bag', tiktok: 'bag', ofc: 'office' };
   const tile = (cls, label, value, unit, note) => '<div class="ostile ' + cls + '"><span><i class="oic">' + ic(TILE_IC[cls]) + '</i>' + label + '</span><b>' + value + '<small>' + unit + '</small></b><em>' + note + '</em></div>';
   $('officeSummary').classList.remove('hidden');
   $('officeSummary').innerHTML =
     tile('cod', 'COD ค้างส่งเงิน · ชิ้นงานทั้งหมด', v.cod && v.cod.qty != null ? fmtInt(v.cod.qty) : '—', 'ชิ้น', 'ข้อมูล ณ ' + at(v.cod) + (v.cod && !v.cod.complete ? ' · ช่วงวันไม่ครบ' : '')) +
     tile('money', 'COD จำนวนเงินค้างส่งทั้งหมด', v.cod && v.cod.amount != null ? fmtMoney(v.cod.amount) : '—', 'บาท', 'รวมทุกช่วงวันที่มีข้อมูล') +
     tile('ret', 'Return Minder · ชิ้นงานทั้งหมด', v.ret && v.ret.qty != null ? fmtInt(v.ret.qty) : '—', 'ชิ้น', 'ข้อมูล ณ ' + at(v.ret) + (v.ret ? ' · วิกฤต 8-15 วัน ' + fmtInt(v.ret.crit) + ' ชิ้น' : '')) +
-    (v.mov ? tile('mov', 'Movement · ชิ้นงานทั้งหมด', fmtInt(v.mov.qty), 'ชิ้น', 'ข้อมูล ณ ' + at(v.mov)) : '') +
-    tile('ofc', 'จำนวนที่ทำการที่มีงานคงค้าง', fmtInt(v.rows.filter(r => r.total > 0).length), 'แห่ง', 'จากทุกหมวดรวมกัน');
+    (v.ship ? ['shopee', 'tiktok'].map(k => tile(k, (k === 'shopee' ? 'Shopee' : 'TikTok') + ' · ชิ้นงานคงค้าง', v.ship[k] == null ? '—' : fmtInt(v.ship[k]), 'ชิ้น', v.ship[k] == null ? 'ยังไม่มีไฟล์' : 'ข้อมูล ณ ' + at(v.ship))).join('') : '') +
+    (v.mov ? tile('mov', 'Movement เดิม · ชิ้นงานทั้งหมด', fmtInt(v.mov.qty), 'ชิ้น', 'ข้อมูล ณ ' + at(v.mov)) : '') +
+    tile('ofc', 'จำนวนที่ทำการที่มีงานคงค้าง', fmtInt(v.rows.filter(r => r.total > 0).length), 'แห่ง', 'จาก COD และ Return');
   const sum = key => rows.reduce((s, r) => s + (r[key] || 0), 0);
   const cell = (key, r) => key === 'code' ? '<td class="strong">' + esc(r.code) + '</td>' : key === 'name' ? '<td>' + esc(r.name) + '</td>'
     : key === 'codAmount' ? '<td class="num money">' + (r.codAmount == null ? '—' : fmtMoney(r.codAmount)) + '</td>'
@@ -392,7 +403,7 @@ function renderExec() {
   const g = (s, k) => (s ? s.groups.find(x => x.group === k) : null);
   const cod5 = g(cod, '5'), r15 = g(ret, '15');
   const crit = v.ret ? v.ret.crit : 0;
-  const latest = [cod, ret, v.mov].filter(Boolean).map(x => x.dataAt).sort().pop();
+  const latest = [cod, ret].filter(Boolean).map(x => x.dataAt).sort().pop();
   $('execTitle').textContent = 'สถานะงานคงค้าง ' + thaiDate(state.date) + (latest ? ' · ข้อมูลล่าสุด ' + timeLabel(latest, state.date) + ' น.' : '');
   let st = ['none', 'ยังไม่มีข้อมูล'];
   if (cod || ret) {
@@ -434,7 +445,7 @@ function renderSets() {
   const from = (state.setPage - 1) * SET_PAGE;
   const rows = matched.slice(from, from + SET_PAGE);
   $('setPager').innerHTML = pagerHtml(state.setPage, pages, from, rows.length, matched.length, 'ชุดข้อมูล');
-  $('setTable').innerHTML = `<thead><tr><th>เวลาของชุดข้อมูล</th><th>ประเภทงาน</th><th>ช่วงวันคงค้าง</th><th>วันที่รายงาน</th><th class="num">จำนวนชิ้นรวม</th><th class="num">เงินค้างส่ง (บาท)</th><th class="num">แถว / ที่ทำการ</th><th>ไฟล์</th><th>บันทึกเข้าระบบ</th><th>หมายเหตุ</th>${state.admin ? '<th></th>' : ''}</tr></thead>
+  $('setTable').innerHTML = `<thead><tr><th>เวลาของชุดข้อมูล</th><th>ประเภทงาน</th><th>ช่วงวันคงค้าง / ลูกค้า</th><th>วันที่รายงาน</th><th class="num">จำนวนชิ้นรวม</th><th class="num">เงินค้างส่ง (บาท)</th><th class="num">แถว / ที่ทำการ</th><th>ไฟล์</th><th>บันทึกเข้าระบบ</th><th>หมายเหตุ</th>${state.admin ? '<th></th>' : ''}</tr></thead>
   <tbody>${rows.map(u => {
     const up = bkkTime(u.uploadedAt);
     const warn = [u.issueSummary, ...(u.warnings || []).map(w => w.reason)].filter(Boolean);
@@ -451,7 +462,7 @@ function renderSets() {
 async function removeUpload(id) {
   const u = state.uploads.find(x => x.id === id);
   if (!u) return;
-  if (!confirm(`ลบชุดข้อมูล ${CATEGORIES[u.category].label} ${groupLabel(u.group)} เวลา ${timeLabel(u.dataAt, state.date)} น. (${fmtInt(u.totalQty)} ชิ้น)?\nการลบไม่สามารถย้อนกลับได้`)) return;
+  if (!confirm(`ลบชุดข้อมูล ${comboLabel(comboOf(u))} เวลา ${timeLabel(u.dataAt, state.date)} น. (${fmtInt(u.totalQty)} ชิ้น)?\nการลบไม่สามารถย้อนกลับได้`)) return;
   try { await api('delete', { method: 'POST', body: JSON.stringify({ id }) }); toast('ลบชุดข้อมูลแล้ว'); load(); refreshStorage(); }
   catch (e) { toast('ลบไม่สำเร็จ: ' + e.message); }
 }
@@ -564,9 +575,10 @@ async function refreshTimeChips() {
 // Guess the work type from the file name, then from the columns.
 function guessCategory(name, cols) {
   const n = name.toLowerCase();
+  if (/shopee|tiktok|happy|89759|19122[67]/.test(n)) return 'movement';
   if (/cod/.test(n)) return 'cod';
   if (/return|ตีกลับ|คืน/.test(n)) return 'return';
-  if (/movement|move/.test(n)) return 'movement';
+  if (/movement|move|e-?parcel/.test(n)) return 'movement';
   if (cols.amount >= 0) return 'cod';
   if (cols.qty >= 0) return 'return';
   return 'movement';
@@ -574,6 +586,7 @@ function guessCategory(name, cols) {
 // Aging group from the file name, e.g. "return_8-14วัน.xlsx", "COD 2-4 days.xlsx". Empty when unsure.
 function guessGroup(name, cat) {
   const n = name.toLowerCase().replace(/[–—_]/g, '-');
+  if (cat === 'movement') return CATEGORIES.movement.groups.find(g => n.includes(g)) || '';
   const groups = [...CATEGORIES[cat].groups].sort((a, b) => b.length - a.length);
   for (const g of groups) {
     const re = new RegExp(`(^|[^\\d])${g.replace('-', '\\s*-\\s*')}\\s*(วัน|d\\b|day)`);
@@ -582,7 +595,14 @@ function guessGroup(name, cat) {
   return '';
 }
 
-async function addFiles(files) {
+// Report date written in the file name, e.g. "23-12-2569 - e-Parcel Dashboard.xlsx" → 2026-12-23.
+function dateInName(name) {
+  const m = name.match(/(?:^|\D)(\d{1,2})-(\d{1,2})-(25\d{2})(?!\d)/);
+  const d = m ? `${m[3] - 543}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
+  return isDate(d) ? d : '';
+}
+/** slot: customer code when the file was dropped on a Shopee / TikTok slot. */
+async function addFiles(files, slot = '') {
   if (!window.XLSX) { toast('ยังโหลดตัวอ่าน Excel ไม่เสร็จ กรุณาลองอีกครั้ง'); return; }
   for (const file of files) {
     const item = { id: ++up.seq, fileName: file.name, size: file.size, status: 'ready', message: '', confirm: false };
@@ -599,6 +619,10 @@ async function addFiles(files) {
       item.cols = { seq: -1, code: c.code, name: c.name, qty: c.qty, amount: c.amount };
       item.cat = guessCategory(file.name, c);
       item.group = guessGroup(file.name, item.cat);
+      if (slot) {
+        item.cat = 'movement'; item.group = slot;
+        up.items = up.items.filter(x => x.status === 'saved' || x.cat !== 'movement' || x.group !== slot); // a slot holds one file
+      }
       if (item.headerRow < 0) { item.status = 'error'; item.message = 'ไม่พบแถวหัวคอลัมน์ในชีตแรก'; }
     } catch (e) {
       item.status = 'error'; item.message = 'อ่านไฟล์ไม่สำเร็จ: ' + e.message;
@@ -609,13 +633,13 @@ async function addFiles(files) {
 }
 
 function computeItem(item) {
-  const catDef = CATEGORIES[item.cat];
   const ex = extractRecords(item.raw, item.txt, item.cols, item.headerRow);
-  const mode = item.cols.qty >= 0 ? 'quantity' : (catDef.requireQty ? 'quantity' : 'rowcount');
-  const sum = item.cols.qty < 0 && catDef.requireQty
-    ? { valid: false, totalQty: null, totalAmount: null, rowCount: ex.records.length, offices: [], issues: [{ reason: 'ไม่พบคอลัมน์ จำนวน(ชิ้น) — COD และ Return ต้องรวมจากคอลัมน์นี้ ห้ามใช้จำนวนแถว' }], warnings: [], duplicates: [] }
+  const mode = 'quantity';
+  const sum = item.cols.qty < 0
+    ? { valid: false, totalQty: null, totalAmount: null, rowCount: ex.records.length, offices: [], issues: [{ reason: 'ไม่พบคอลัมน์ จำนวน(ชิ้น) — ต้องรวมจากคอลัมน์นี้ ห้ามใช้จำนวนแถว' }], warnings: [], duplicates: [] }
     : summarize(ex.records, { category: item.cat, mode, hasAmount: item.cols.amount >= 0 });
-  if (mode === 'rowcount') sum.warnings.unshift({ reason: 'ไฟล์ไม่มีคอลัมน์ จำนวน(ชิ้น) — Movement นับ 1 แถว = 1 ชิ้น' });
+  const named = dateInName(item.fileName), date = $('upDate').value;
+  if (named && date && named !== date) sum.warnings.unshift({ reason: `ชื่อไฟล์ระบุวันที่ ${thaiDate(named)} แต่กำลังบันทึกเป็นวันที่ ${thaiDate(date)} — กรุณาตรวจสอบ` });
   if (item.cols.code < 0) sum.warnings.unshift({ reason: 'ไม่ได้เลือกคอลัมน์รหัสที่ทำการ' });
   ex.skipped.forEach(s => sum.warnings.push({ line: s.line, reason: s.reason }));
   item.mode = mode; item.records = ex.records; item.sum = sum;
@@ -632,19 +656,24 @@ async function refreshQueue() {
     const k = `${it.cat}|${it.group}`;
     keys.set(k, (keys.get(k) || 0) + 1);
   }
+  const print = it => JSON.stringify(it.records?.map(r => [r.code, r.qty]));
   for (const it of up.items) {
     if (it.status === 'saved' || !it.raw || it.headerRow < 0) continue;
+    // Daily files share one name, so the same file is easily put in two slots.
+    const twin = it.cat === 'movement' && it.records.length ? up.items.find(x => x !== it && x.cat === 'movement' && x.records && print(x) === print(it)) : null;
+    if (twin) it.sum.warnings.unshift({ reason: `ข้อมูลเหมือนกับไฟล์ของ ${groupLabel(twin.group)} ทุกแถว — ตรวจว่าเลือกไฟล์ถูกช่องหรือไม่` });
     const needGroup = CATEGORIES[it.cat].groups.length > 0;
     it.match = dataAt ? existing.find(u => u.source === 'upload' && u.category === it.cat && u.group === it.group && u.dataAt === dataAt) || null : null;
     it.dupInBatch = keys.get(`${it.cat}|${it.group}`) > 1;
     it.problem = !it.sum.valid ? 'จำนวนชิ้นไม่ถูกต้อง — แก้ไฟล์ก่อนบันทึก'
-      : needGroup && !it.group ? 'เลือกช่วงวันคงค้าง'
-      : it.dupInBatch ? 'ประเภทงานและช่วงวันซ้ำกับไฟล์อื่นในรายการนี้'
+      : needGroup && !it.group ? (it.cat === 'movement' ? 'เลือกรหัสลูกค้า' : 'เลือกช่วงวันคงค้าง')
+      : it.dupInBatch ? 'ประเภทงานและช่วงวัน/รหัสลูกค้าซ้ำกับไฟล์อื่นในรายการนี้'
       : !dataAt ? 'ระบุวันที่และเวลาของชุดข้อมูล'
       : it.match && !it.confirm ? 'มีชุดเดิมที่เวลาเดียวกัน — ติ๊กยืนยันเพื่อแทนที่'
       : '';
     if (it.status !== 'error' || it.sum) it.status = it.problem ? 'blocked' : 'ready';
   }
+  renderSlots(up.items.filter(i => i.status !== 'saved' && i.cat === 'movement'), isDate(date) ? await dayFor(date) : []);
   renderQueue();
 }
 
@@ -664,13 +693,13 @@ function itemHtml(it) {
   return `<div class="qitem ${it.problem ? (s.valid ? 'warn' : 'err') : 'ready'}" data-id="${it.id}">${head}
     <div class="qgrid">
       <div class="field"><label>ประเภทงาน</label><select data-f="cat">${CATEGORY_KEYS.map(k => opt(k, CATEGORIES[k].label, it.cat)).join('')}</select></div>
-      <div class="field${groups.length ? '' : ' hidden'}"><label>ช่วงวันคงค้าง</label><select data-f="group">${opt('', '— เลือก —', it.group)}${groups.map(g => opt(g, groupLabel(g), it.group)).join('')}</select></div>
+      <div class="field${groups.length ? '' : ' hidden'}"><label>${it.cat === 'movement' ? 'รหัสลูกค้า' : 'ช่วงวันคงค้าง'}</label><select data-f="group">${opt('', '— เลือก —', it.group)}${groups.map(g => opt(g, groupLabel(g), it.group)).join('')}</select></div>
       <div class="qstat"><b class="${s.valid ? '' : 'issue'}">${s.valid ? fmtInt(s.totalQty) : '—'}</b><span>ชิ้น (${it.mode === 'rowcount' ? 'นับแถว' : 'จาก จำนวน(ชิ้น)'})</span></div>
       <div class="qstat"><b>${fmtInt(s.rowCount)}</b><span>แถว · ${s.valid ? fmtInt(s.offices.length) : '—'} ที่ทำการ${s.duplicates.length ? ` · ซ้ำ ${s.duplicates.length}` : ''}</span></div>
       ${isCod ? `<div class="qstat"><b>${fmtMoney(s.totalAmount)}</b><span>เงินค้างส่ง (บาท)</span></div>` : ''}
     </div>
     <div class="qmsg">${badge}${it.message ? ` <span class="${it.status === 'blocked' ? 'issue' : 'sub'}">${esc(it.message)}</span>` : ''}</div>
-    ${it.match ? `<div class="qmatch"><b>ชุดเดิมที่ตรงกัน:</b> ${esc(CATEGORIES[it.cat].short)} ${esc(groupLabel(it.group))} · ${esc(thaiDate(date, true))} ${esc(timeLabel(dataAt, date))} น. · ${fmtInt(it.match.totalQty)} ชิ้น · ${fmtInt(it.match.rowCount)} แถว · ไฟล์ ${esc(it.match.fileName || '—')} · บันทึกเมื่อ ${esc(bkkTime(it.match.uploadedAt).time || '—')} น.
+    ${it.match ? `<div class="qmatch"><b>ชุดเดิมที่ตรงกัน:</b> ${esc(comboLabel(it.cat + '|' + it.group))} · ${esc(thaiDate(date, true))} ${esc(timeLabel(dataAt, date))} น. · ${fmtInt(it.match.totalQty)} ชิ้น · ${fmtInt(it.match.rowCount)} แถว · ไฟล์ ${esc(it.match.fileName || '—')} · บันทึกเมื่อ ${esc(bkkTime(it.match.uploadedAt).time || '—')} น.
       <label class="check"><input type="checkbox" data-f="confirm"${it.confirm ? ' checked' : ''}> ยืนยันแทนที่ชุดเดิมด้วยไฟล์นี้</label></div>` : ''}
     ${s.issues.length ? `<div class="issue"><b>ข้อมูลจำนวนชิ้นไม่ถูกต้อง ${fmtInt(s.issues.length)} รายการ</b></div>${list(s.issues, 'issue')}` : ''}
     ${list(s.warnings, 'warnline')}
@@ -708,7 +737,7 @@ async function saveAll() {
         records: it.records.map(r => ({ line: r.line, code: r.code, name: r.name, qty: r.qty, amount: r.amount }))
       }) });
       it.status = 'saved'; ok++;
-      it.message = `${res.replaced ? 'แทนที่' : 'บันทึก'} ${CATEGORIES[it.cat].short} ${groupLabel(it.group)} · ${thaiDate(date, true)} ${timeLabel(dataAt, date)} น. · ${fmtInt(res.totalQty)} ชิ้น${res.totalAmount != null ? ` · ${fmtMoney(res.totalAmount)} บาท` : ''}`;
+      it.message = `${res.replaced ? 'แทนที่' : 'บันทึก'} ${comboLabel(it.cat + '|' + it.group)} · ${thaiDate(date, true)} ${timeLabel(dataAt, date)} น. · ${fmtInt(res.totalQty)} ชิ้น${res.totalAmount != null ? ` · ${fmtMoney(res.totalAmount)} บาท` : ''}`;
     } catch (e) {
       fail++;
       it.status = 'blocked';
@@ -768,6 +797,7 @@ function initUpload() {
   $('upSave').onclick = saveAll;
   refreshTimeChips();
   renderQueue();
+  renderSlots([], []);
 }
 
 /* ---------- boot ---------- */
@@ -781,6 +811,7 @@ function init() {
   initFontSize({ minus: $('fsMinus'), plus: $('fsPlus'), label: $('fsLabel') }, () => render());
   initPrint(() => render());
   initBreakdown(csvDownload);
+  initShippers({ csvDownload, addFiles });
   document.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => setCategory(b.dataset.cat)));
   $('viewDate').addEventListener('change', e => setDate(e.target.value));
   $('prevDay').onclick = () => setDate(addDays(state.date, -1));
@@ -817,8 +848,8 @@ function init() {
       r.cmp ? (r.cmp.comparable ? trendWord(r.cmp.diff) : 'เปรียบเทียบไม่ได้') : '', trendNote(r)])
   ]);
   $('officeCsv').onclick = () => state.category === 'all' ? csvDownload('offices-overview-' + state.date + '.csv', [
-    ['อันดับ', 'รหัสที่ทำการ', 'ชื่อที่ทำการ', 'COD (ชิ้น)', 'COD เงินค้างส่ง (บาท)', 'Return (ชิ้น)', 'Return วิกฤต 8-15 วัน (ชิ้น)', 'Movement (ชิ้น)', 'รวมชิ้นงาน'],
-    ...(state.overviewRows || []).map((r, i) => [i + 1, r.code, r.name, r.codQty, r.codAmount ?? '', r.retQty, r.retCrit, r.movQty, r.total])
+    ['อันดับ', 'รหัสที่ทำการ', 'ชื่อที่ทำการ', 'COD (ชิ้น)', 'COD เงินค้างส่ง (บาท)', 'Return (ชิ้น)', 'Return วิกฤต 8-15 วัน (ชิ้น)', 'รวม COD + Return (ชิ้น)', 'Shopee (ชิ้น)', 'TikTok (ชิ้น)', 'Movement เดิม (ชิ้น)'],
+    ...(state.overviewRows || []).map((r, i) => [i + 1, r.code, r.name, r.codQty, r.codAmount ?? '', r.retQty, r.retCrit, r.total, r.shopee, r.tiktok, r.movQty])
   ]) : csvDownload(`offices-${state.category}-${state.date}.csv`, [
     ['อันดับ', 'รหัสที่ทำการ', 'ชื่อที่ทำการ', 'จำนวนชิ้นคงค้าง', 'เงินค้างส่ง(บาท)', 'ยอดช่วงเทียบ', 'ผลต่าง', 'เปอร์เซ็นต์เปลี่ยนแปลง', 'สถานะ'],
     ...(state.officeRows || []).map(r => [r.rank ?? '', r.code, r.name, r.status === 'gone' ? '' : r.qty, r.amount ?? '', r.baseQty ?? '', r.diff ?? '', r.pct == null ? '' : r.pct.toFixed(2), r.status])

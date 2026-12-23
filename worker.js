@@ -207,12 +207,13 @@ async function saveUpload(request, env) {
   const { category, group = '', reportDate, dataAt, replace = false } = input || {};
   const cat = CATEGORIES[category];
   if (!cat) return json({ error: 'หมวดรายงานไม่ถูกต้อง' }, 400);
-  if (!validGroup(category, group)) return json({ error: cat.groups.length ? 'กรุณาเลือกช่วงวันคงค้างให้ถูกต้อง' : 'หมวดนี้ไม่มีช่วงวันคงค้าง' }, 400);
+  if (!validGroup(category, group)) return json({ error: category === 'movement' ? 'กรุณาเลือกรหัสลูกค้า Shopee / TikTok ให้ถูกต้อง' : 'กรุณาเลือกช่วงวันคงค้างให้ถูกต้อง' }, 400);
   if (!isDate(reportDate) || !isDateTime(dataAt)) return json({ error: 'วันที่หรือเวลาของชุดข้อมูลไม่ถูกต้อง' }, 400);
   const dataDate = dataAt.slice(0, 10);
   if (dataDate !== reportDate && dataDate !== addDays(reportDate, 1)) return json({ error: 'เวลาของชุดข้อมูลต้องอยู่ในวันที่รายงานหรือหลังเที่ยงคืนของวันถัดไป' }, 400);
   if (!Array.isArray(input.records) || input.records.length > MAX_ROWS) return json({ error: `รองรับไม่เกิน ${MAX_ROWS.toLocaleString('en-US')} แถวต่อชุดข้อมูล` }, 413);
-  const mode = input.countMode === 'rowcount' ? 'rowcount' : 'quantity';
+  if (input.countMode === 'rowcount') return json({ error: 'ต้องรวมจากคอลัมน์ จำนวน(ชิ้น) ห้ามใช้จำนวนแถว' }, 422);
+  const mode = 'quantity';
   const records = input.records.map((r, i) => ({
     line: Number.isInteger(r?.line) ? r.line : i + 2,
     code: String(r?.code ?? '').slice(0, 60).trim(),

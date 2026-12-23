@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildPoints, trendRows, daySummary, comparePoints, summarize, extractRecords, parseQuantity, thaiDate, bangkokNow,
-  officeComparison, scopeUploads, normalizeGroup, minutesFrom, timeLabel, groupSnapshot, mergeOffices, officeOverview
+  officeComparison, scopeUploads, normalizeGroup, minutesFrom, timeLabel, groupSnapshot, mergeOffices, officeOverview,
+  shipperReport, provinceOf, groupLabel, comboLabel
 } from '../public/js/core.mjs';
 
 const D = '2026-12-21';
@@ -243,4 +244,45 @@ test('officeOverview: COD pieces+money and Return pieces per office, each at its
   assert.deepEqual([C.codQty, C.codAmount, C.retQty, C.retCrit], [0, null, 6, 2]);
   assert.equal(v.rows[0].code, 'A');
   assert.equal(officeOverview(list, `${D}T10:00`).cod.qty, 5);
+});
+test('Shopee / TikTok report: brands, own latest set per customer code, province grouping', () => {
+  const o = (code, qty, name = 'N' + code) => ({ code, name, qty, amount: null });
+  const set = (time, group, offices, extra = {}) => up(time, offices.reduce((s, x) => s + x.qty, 0), { category: 'movement', group, offices, ...extra });
+  const list = [
+    set('08:00', '89759', [o('57130', 99)]),                          // replaced by the 09:00 set, never added
+    set('09:00', '89759', [o('57130', 30), o('57701', 50, 'DB ทดสอบ'), o('50704', 16)]),
+    set('09:05', '191226', [o('57130', 4), o('58130', 2)]),
+    set('09:10', '191227', [o('57130', 6), o('99999', 1)]),
+    up('09:30', 500)                                                   // Return, other category
+  ];
+  const r = shipperReport(list);
+  assert.equal(r.brands.shopee.qty, 96);
+  assert.equal(r.brands.tiktok.qty, 13);                               // 191226 + 191227
+  assert.equal(r.total, 109);
+  assert.deepEqual(r.missing, []);
+  assert.deepEqual(r.brands.tiktok.offices.map(x => [x.code, x.qty]), [['57130', 10], ['58130', 2], ['99999', 1]]);
+  assert.deepEqual(r.brands.shopee.offices.map(x => x.code), ['57701', '57130', '50704']);
+  assert.deepEqual(r.provinces.map(p => [p.name, p.shopee, p.tiktok, p.total]), [['ปจ.เชียงใหม่', 16, 0, 16], ['ปจ.เชียงราย', 80, 10, 90], ['ปจ.แม่ฮ่องสอน', 0, 2, 2], ['ไม่พบสังกัด', 0, 1, 1]]);
+  assert.equal(r.provinces.reduce((s, p) => s + p.total, 0), r.total);
+
+  const early = shipperReport(list, D + 'T08:30');
+  assert.equal(early.brands.shopee.qty, 99);
+  assert.equal(early.brands.tiktok.qty, null);                         // no file is not zero
+  assert.equal(early.missing.length, 2);
+  assert.equal(shipperReport([set('09:00', '', [o('1', 7)])]), null);  // old sets carry no customer code
+
+  const v = officeOverview(list);
+  assert.deepEqual([v.ship.shopee, v.ship.tiktok, v.mov], [96, 13, null]);
+  const row = v.rows.find(x => x.code === '57130');
+  assert.deepEqual([row.shopee, row.tiktok, row.total], [30, 10, 0]);  // shown beside COD / Return, not added
+});
+
+test('province and customer-code labels', () => {
+  assert.equal(provinceOf('57701'), 'ปจ.เชียงราย');
+  assert.equal(provinceOf('53000'), 'ปจ.อุตรดิตถ์');
+  assert.equal(provinceOf('5770'), 'ไม่พบสังกัด');
+  assert.equal(provinceOf(''), 'ไม่พบสังกัด');
+  assert.equal(groupLabel('89759'), 'Shopee 89759');
+  assert.equal(comboLabel('movement|191226'), 'TikTok 191226 DropOff');
+  assert.equal(comboLabel('return|1-4'), 'Return 1–4 วัน');
 });

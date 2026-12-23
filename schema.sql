@@ -31,12 +31,12 @@ CREATE TABLE IF NOT EXISTS auth_attempts (
 CREATE TABLE IF NOT EXISTS report_uploads (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   category TEXT NOT NULL CHECK(category IN ('cod','return','movement')),
-  aging_group TEXT NOT NULL DEFAULT '',          -- cod: 1 | 2-4 | 5 ; return: 1-4 | 5 | 6-7 | 8-14 | 15 ; movement: ''
+  aging_group TEXT NOT NULL DEFAULT '',          -- cod: 1 | 2-4 | 5 ; return: 1-4 | 5 | 6-7 | 8-14 | 15 ; movement (Shopee / TikTok): customer code 89759 | 191226 | 191227 ('' = old sets)
   report_date TEXT NOT NULL,                     -- YYYY-MM-DD report day
   data_at TEXT NOT NULL,                         -- YYYY-MM-DDTHH:MM data time (may be after midnight of the next day)
   uploaded_at TEXT NOT NULL,                     -- server time the set was saved (UTC ISO-8601)
   file_name TEXT NOT NULL DEFAULT '',
-  count_mode TEXT NOT NULL DEFAULT 'quantity',   -- quantity = sum of จำนวน(ชิ้น); rowcount = Movement without a quantity column
+  count_mode TEXT NOT NULL DEFAULT 'quantity',   -- quantity = sum of จำนวน(ชิ้น); rowcount = old Movement sets without a quantity column
   total_qty INTEGER,
   total_amount REAL,                             -- COD money, stored separately from item counts
   row_count INTEGER NOT NULL DEFAULT 0,
