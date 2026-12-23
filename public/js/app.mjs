@@ -90,7 +90,12 @@ async function load() {
 // The overview adds up COD and Return only. Shopee / TikTok files come once a day and may hold the same parcels as Return,
 // so mixing them in would double count and leave most times of the day incomplete.
 const overviewUploads = () => state.uploads.filter(u => u.category !== 'movement');
-function scope() { return state.category === 'all' ? overviewUploads() : scopeUploads(state.uploads, { category: state.category, group: state.group }); }
+function scope() {
+  if (state.category === 'all') return overviewUploads();
+  const list = scopeUploads(state.uploads, { category: state.category, group: state.group });
+  // an old Movement set without a customer code is not a round of the Shopee / TikTok report
+  return state.category === 'movement' && list.some(u => u.group) ? list.filter(u => u.group) : list;
+}
 function scopePoints() { return buildPoints(scope(), state.date); }
 
 /* ---------- render ---------- */
@@ -111,8 +116,9 @@ function render() {
   renderKpis(points);
   renderBreakdown({ uploads: state.uploads, category: state.category, viewAt: state.viewAt, date: state.date });
   const ship = renderShippers({ uploads: state.uploads, category: state.category, viewAt: state.viewAt, date: state.date });
-  // Shopee / TikTok normally has one round a day: the intraday sections appear once there is something to compare.
-  const intraday = !ship || points.length > 1;
+  // Shopee / TikTok normally has one round a day: the intraday sections appear once two complete
+  // rounds can be compared (files saved minutes apart are one round, not three incomplete ones).
+  const intraday = !ship || points.filter(p => p.complete).length > 1;
   ['kpis', 'kpiNote', 'trendGrid', 'trendCard', 'officeCard', 'compareField'].forEach(id => $(id).classList.toggle('hidden', !intraday));
   $('topCard').classList.toggle('hidden', !!ship); // the page has its own two Top 10 lists
   if (ship) $('trendGrid').classList.add('solo');
@@ -126,7 +132,7 @@ function render() {
   const shipSets = state.category === 'all' ? state.uploads.length - n : 0;
   $('statusLine').textContent = n
     ? `${thaiDate(state.date)} · ${n} ชุดข้อมูล · ${points.length} ช่วงเวลา${shipSets ? ` · Shopee/TikTok ${shipSets} ชุด` : ''}`
-    : `ไม่มีข้อมูล${state.category === 'all' ? '' : ' ' + TITLES[state.category]}${state.group ? ' ' + groupLabel(state.group) : ''} ในวันที่ ${thaiDate(state.date)}`;
+    : `ไม่มีข้อมูล${state.category === 'all' ? (shipSets ? ' COD / Return' : '') : ' ' + TITLES[state.category]}${state.group ? ' ' + groupLabel(state.group) : ''} ในวันที่ ${thaiDate(state.date)}${shipSets ? ` · Shopee/TikTok ${shipSets} ชุด` : ''}`;
 }
 
 function renderToolbar() {
@@ -661,11 +667,16 @@ async function refreshQueue() {
     keys.set(k, (keys.get(k) || 0) + 1);
   }
   const print = it => JSON.stringify(it.records?.map(r => [r.code, r.qty]));
+  const byOffice = list => JSON.stringify((list || []).map(o => [o.code, o.qty]).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
+  const savedDay = isDate(date) ? await dayFor(date) : [];
   for (const it of up.items) {
     if (it.status === 'saved' || !it.raw || it.headerRow < 0) continue;
     // Daily files share one name, so the same file is easily put in two slots.
     const twin = it.cat === 'movement' && it.records.length ? up.items.find(x => x !== it && x.cat === 'movement' && x.records && print(x) === print(it)) : null;
     if (twin) it.sum.warnings.unshift({ reason: `ข้อมูลเหมือนกับไฟล์ของ ${groupLabel(twin.group)} ทุกแถว — ตรวจว่าเลือกไฟล์ถูกช่องหรือไม่` });
+    // The same mistake against a set that is already saved for this day, e.g. the backlog file put in the send-back slot.
+    const twinSaved = !twin && it.cat === 'movement' && it.sum.valid && it.sum.offices.length ? savedDay.find(u => u.source === 'upload' && u.category === 'movement' && u.group && u.group !== it.group && byOffice(u.offices) === byOffice(it.sum.offices)) : null;
+    if (twinSaved) it.sum.warnings.unshift({ reason: `ข้อมูลเหมือนกับชุด ${groupLabel(twinSaved.group)} ที่บันทึกไว้แล้วทุกที่ทำการ — ตรวจว่าเลือกไฟล์ถูกช่องหรือไม่` });
     const needGroup = CATEGORIES[it.cat].groups.length > 0;
     it.match = dataAt ? existing.find(u => u.source === 'upload' && u.category === it.cat && u.group === it.group && u.dataAt === dataAt) || null : null;
     it.dupInBatch = keys.get(`${it.cat}|${it.group}`) > 1;
@@ -677,7 +688,7 @@ async function refreshQueue() {
       : '';
     if (it.status !== 'error' || it.sum) it.status = it.problem ? 'blocked' : 'ready';
   }
-  renderSlots(up.items.filter(i => i.status !== 'saved' && i.cat === 'movement'), isDate(date) ? await dayFor(date) : []);
+  renderSlots(up.items.filter(i => i.status !== 'saved' && i.cat === 'movement'), savedDay);
   renderQueue();
 }
 
@@ -756,6 +767,7 @@ async function saveAll() {
     state.date = date; state.viewAt = ''; state.customBase = '';
     await load();
     refreshTimeChips();
+    refreshStorage();
   }
   await refreshQueue();
 }
