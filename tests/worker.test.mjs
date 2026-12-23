@@ -91,6 +91,14 @@ test('server rejects invalid quantities, wrong groups, bad times and row-count t
   assert.deepEqual(saved.map(u => [u.group, u.totalQty]).sort(), [['191226', 5], ['191227', 3], ['89759', 12]]);
 });
 
+test('a set of 0 pieces is stored only when the sender says so', async () => {
+  const z = { category: 'cod', group: '5', reportDate: '2026-12-19', dataAt: '2026-12-19T16:30', hasAmount: true, records: [] };
+  assert.equal((await call('upload', z)).status, 422);
+  assert.equal((await call('upload', { ...z, zero: 'true' })).status, 422);
+  assert.deepEqual([(await call('upload', { ...z, zero: true })).data].map(d => [d.ok, d.totalQty, d.totalAmount, d.officeCount]), [[true, 0, 0, 0]]);
+  assert.equal((await call('upload', { ...z, dataAt: '2026-12-19T17:00', zero: true, records: rec(4, '57701') })).data.totalQty, 4);
+  for (const u of (await call('day?date=2026-12-19')).data.uploads) await call('delete', { id: u.id });
+});
 test('legacy hourly snapshots are preserved and read as HH:00 sets', async () => {
   const db = env.DB.raw;
   db.prepare(`INSERT INTO snapshots (category, snapshot_date, hour, headers_json, office_field, row_count, updated_at, updated_by) VALUES ('cod','2026-12-20',14,?, 'รหัสที่ทำการปลายทาง', 2, '2026-12-20 07:05:00', 'admin')`)

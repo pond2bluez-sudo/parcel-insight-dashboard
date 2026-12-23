@@ -223,7 +223,10 @@ async function saveUpload(request, env) {
     amount: typeof r?.amount === 'number' || typeof r?.amount === 'string' ? r.amount : null
   }));
   // Totals are always recomputed on the server.
-  const sum = summarize(records, { category, mode, hasAmount: !!input.hasAmount });
+  // An empty list is an error, unless the sender says that the source itself reports 0 pieces.
+  const sum = input.zero === true && !records.length
+    ? { valid: true, totalQty: 0, totalAmount: cat.money && input.hasAmount ? 0 : null, rowCount: 0, offices: [], issues: [], warnings: [] }
+    : summarize(records, { category, mode, hasAmount: !!input.hasAmount });
   if (!sum.valid) return json({ error: 'ข้อมูลจำนวนชิ้นไม่ถูกต้อง จึงไม่บันทึกยอดรวม', issues: sum.issues.slice(0, 50), issueCount: sum.issues.length }, 422);
 
   const existing = await env.DB.prepare('SELECT * FROM report_uploads WHERE category = ? AND aging_group = ? AND report_date = ? AND data_at = ?').bind(category, group, reportDate, dataAt).first();
