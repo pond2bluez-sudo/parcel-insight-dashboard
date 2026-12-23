@@ -1,6 +1,6 @@
 import {
   CATEGORIES, CATEGORY_KEYS, groupLabel, comboLabel, isDate, bangkokNow, addDays, thaiDate, timeLabel, durationLabel,
-  fmtInt, fmtMoney, fmtPct, findHeaderRow, detectColumns, extractRecords, summarize,
+  isReturnGroup, fmtInt, fmtMoney, fmtPct, findHeaderRow, detectColumns, extractRecords, summarize,
   scopeUploads, buildPoints, trendRows, daySummary, officeComparison, comparePoints, comboOf, groupSnapshot, officeOverview
 } from './core.mjs';
 import { renderLineChart, changeText } from './chart.mjs';
@@ -122,7 +122,8 @@ function render() {
   if (state.category === 'all') renderOfficeOverview();
   else { $('officeSummary').classList.add('hidden'); $('officeTable').classList.remove('ovtable'); $('officeTitle').textContent = 'ที่ทำการคงค้าง'; }
   renderSets();
-  const n = scope().length, shipSets = state.category === 'all' ? state.uploads.length - n : 0;
+  const n = state.category === 'movement' ? state.uploads.filter(u => u.category === 'movement').length : scope().length; // includes sets to send back
+  const shipSets = state.category === 'all' ? state.uploads.length - n : 0;
   $('statusLine').textContent = n
     ? `${thaiDate(state.date)} · ${n} ชุดข้อมูล · ${points.length} ช่วงเวลา${shipSets ? ` · Shopee/TikTok ${shipSets} ชุด` : ''}`
     : `ไม่มีข้อมูล${state.category === 'all' ? '' : ' ' + TITLES[state.category]}${state.group ? ' ' + groupLabel(state.group) : ''} ในวันที่ ${thaiDate(state.date)}`;
@@ -204,7 +205,7 @@ function renderChart() {
   } else if (state.group) {
     series = [seriesFor(state.category, state.group, state.group, `${CATEGORIES[state.category].short} ${groupLabel(state.group)}`, COLORS[state.category])];
   } else {
-    const groups = CATEGORIES[state.category].groups;
+    const groups = CATEGORIES[state.category].groups.filter(g => !isReturnGroup(g));
     series = [seriesFor(state.category, '', 'total', `${CATEGORIES[state.category].short} รวม`, COLORS.all),
       ...groups.map((g, i) => seriesFor(state.category, g, g, groupLabel(g), GROUP_COLORS[i % GROUP_COLORS.length]))];
   }
@@ -586,7 +587,10 @@ function guessCategory(name, cols) {
 // Aging group from the file name, e.g. "return_8-14วัน.xlsx", "COD 2-4 days.xlsx". Empty when unsure.
 function guessGroup(name, cat) {
   const n = name.toLowerCase().replace(/[–—_]/g, '-');
-  if (cat === 'movement') return CATEGORIES.movement.groups.find(g => n.includes(g)) || '';
+  if (cat === 'movement') {
+    const code = CATEGORIES.movement.groups.find(g => n.includes(g)) || '';
+    return code && /คืน|return/.test(n) ? 'R' + code : code;
+  }
   const groups = [...CATEGORIES[cat].groups].sort((a, b) => b.length - a.length);
   for (const g of groups) {
     const re = new RegExp(`(^|[^\\d])${g.replace('-', '\\s*-\\s*')}\\s*(วัน|d\\b|day)`);
@@ -601,7 +605,7 @@ function dateInName(name) {
   const d = m ? `${m[3] - 543}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
   return isDate(d) ? d : '';
 }
-/** slot: customer code when the file was dropped on a Shopee / TikTok slot. */
+/** slot: stored group (customer code, 'R' + code for parcels to send back) when the file was dropped on a Shopee / TikTok slot. */
 async function addFiles(files, slot = '') {
   if (!window.XLSX) { toast('ยังโหลดตัวอ่าน Excel ไม่เสร็จ กรุณาลองอีกครั้ง'); return; }
   for (const file of files) {
@@ -693,7 +697,7 @@ function itemHtml(it) {
   return `<div class="qitem ${it.problem ? (s.valid ? 'warn' : 'err') : 'ready'}" data-id="${it.id}">${head}
     <div class="qgrid">
       <div class="field"><label>ประเภทงาน</label><select data-f="cat">${CATEGORY_KEYS.map(k => opt(k, CATEGORIES[k].label, it.cat)).join('')}</select></div>
-      <div class="field${groups.length ? '' : ' hidden'}"><label>${it.cat === 'movement' ? 'รหัสลูกค้า' : 'ช่วงวันคงค้าง'}</label><select data-f="group">${opt('', '— เลือก —', it.group)}${groups.map(g => opt(g, groupLabel(g), it.group)).join('')}</select></div>
+      <div class="field${groups.length ? '' : ' hidden'}"><label>${it.cat === 'movement' ? 'หมวด / รหัสลูกค้า' : 'ช่วงวันคงค้าง'}</label><select data-f="group">${opt('', '— เลือก —', it.group)}${groups.map(g => opt(g, groupLabel(g), it.group)).join('')}</select></div>
       <div class="qstat"><b class="${s.valid ? '' : 'issue'}">${s.valid ? fmtInt(s.totalQty) : '—'}</b><span>ชิ้น (${it.mode === 'rowcount' ? 'นับแถว' : 'จาก จำนวน(ชิ้น)'})</span></div>
       <div class="qstat"><b>${fmtInt(s.rowCount)}</b><span>แถว · ${s.valid ? fmtInt(s.offices.length) : '—'} ที่ทำการ${s.duplicates.length ? ` · ซ้ำ ${s.duplicates.length}` : ''}</span></div>
       ${isCod ? `<div class="qstat"><b>${fmtMoney(s.totalAmount)}</b><span>เงินค้างส่ง (บาท)</span></div>` : ''}

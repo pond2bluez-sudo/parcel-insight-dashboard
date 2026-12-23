@@ -765,3 +765,17 @@ h2 .lock { margin-left: 6px; vertical-align: middle; }
 @media (max-width: 1080px) { .shtops { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 720px) { .shprovs { padding: 2px 14px 4px; } .shtop .table td, .shtop .table th { padding: 7px 8px; } .table .shbar { width: 18%; } }
 @media print { .shcard, .shtop header, .shcol h4, .shbar i { print-color-adjust: exact; -webkit-print-color-adjust: exact; } .shprovs { columns: 3; } .shtops { grid-template-columns: 1fr 1fr; } .shcards { grid-template-columns: repeat(3, 1fr); } }
+
+/* parcels to send back, and the office list per province office */
+:root { --shret: #9f1239; --shret-soft: #fdecef; --shret-ink: #9f1239; } [data-theme="dark"] { --shret-soft: #35131f; --shret-ink: #ff8fa8; }
+.shcard.ret { background: var(--shret); } .shret { border-top: 4px solid var(--shret); }
+.shretlist { list-style: none; margin: 0; padding: 0 18px 16px; columns: 4 calc(210px * var(--fs)); column-gap: 26px; }
+.shretlist li { break-inside: avoid; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 6px 2px; border-bottom: 1px solid var(--rowline); font-size: calc(14px * var(--fs)); font-weight: 600; color: var(--ink); }
+.shretlist li span { min-width: 0; overflow-wrap: anywhere; } .shretlist small { margin-left: 8px; font-size: calc(11.5px * var(--fs)); font-weight: 500; color: var(--muted); }
+.shretlist b { font-size: calc(17px * var(--fs)); font-weight: 800; color: var(--shret-ink); font-variant-numeric: tabular-nums; }
+.shprov h3 small { flex: 1 0 100%; font-size: calc(11.5px * var(--fs)); font-weight: 500; color: var(--muted); }
+.shcol li.zero, .shcol li.zero b, .shcol.tiktok li.zero b { color: var(--muted); font-weight: 500; }
+.shkind { padding: 4px 14px 14px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 14px; } .shkind.ret { background: var(--shret-soft); border-color: color-mix(in srgb, var(--shret) 30%, transparent); }
+.shslothead b { font-size: calc(14px * var(--fs)); }
+#shipProv .tools { flex-wrap: wrap; }
+@media print { .shcards { grid-template-columns: repeat(4, 1fr); } .shretlist { columns: 4; } }

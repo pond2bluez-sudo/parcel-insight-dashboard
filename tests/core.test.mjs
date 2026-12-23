@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildPoints, trendRows, daySummary, comparePoints, summarize, extractRecords, parseQuantity, thaiDate, bangkokNow,
   officeComparison, scopeUploads, normalizeGroup, minutesFrom, timeLabel, groupSnapshot, mergeOffices, officeOverview,
-  shipperReport, provinceOf, groupLabel, comboLabel
+  shipperReport, validGroup, provinceOf, groupLabel, comboLabel
 } from '../public/js/core.mjs';
 
 const D = '2026-12-21';
@@ -262,7 +262,12 @@ test('Shopee / TikTok report: brands, own latest set per customer code, province
   assert.deepEqual(r.missing, []);
   assert.deepEqual(r.brands.tiktok.offices.map(x => [x.code, x.qty]), [['57130', 10], ['58130', 2], ['99999', 1]]);
   assert.deepEqual(r.brands.shopee.offices.map(x => x.code), ['57701', '57130', '50704']);
-  assert.deepEqual(r.provinces.map(p => [p.name, p.shopee, p.tiktok, p.total]), [['ปจ.เชียงใหม่', 16, 0, 16], ['ปจ.เชียงราย', 80, 10, 90], ['ปจ.แม่ฮ่องสอน', 0, 2, 2], ['ไม่พบสังกัด', 0, 1, 1]]);
+  assert.deepEqual(r.provinces.filter(p => p.offices.length).map(p => [p.name, p.shopee, p.tiktok, p.total]), [['ปจ.เชียงใหม่', 16, 0, 16], ['ปจ.เชียงราย', 80, 10, 90], ['ปจ.แม่ฮ่องสอน', 0, 2, 2], ['ไม่พบสังกัด', 0, 1, 1]]);
+  assert.equal(r.provinces.length, 10);                                // nine province offices and the unknown code
+  assert.equal(r.provinces.reduce((s, p) => s + p.listed, 0), 136);
+  assert.equal(r.brands.shopee.offices[1].name, 'แม่สาย');              // name from the office list
+  const cr = r.provinces.find(p => p.name === 'ปจ.เชียงราย');
+  assert.deepEqual([cr.listed, cr.offices.length, cr.idle.length], [25, 2, 24]); // 57701 is a delivery centre, not on the list
   assert.equal(r.provinces.reduce((s, p) => s + p.total, 0), r.total);
 
   const early = shipperReport(list, D + 'T08:30');
@@ -285,4 +290,23 @@ test('province and customer-code labels', () => {
   assert.equal(groupLabel('89759'), 'Shopee 89759');
   assert.equal(comboLabel('movement|191226'), 'TikTok 191226 DropOff');
   assert.equal(comboLabel('return|1-4'), 'Return 1–4 วัน');
+});
+
+test('Shopee / TikTok parcels to send back: own report, never in the backlog', () => {
+  const set = (time, group, code, qty) => up(time, qty, { category: 'movement', group, offices: [{ code, name: 'N' + code, qty, amount: null }] });
+  const list = [set('09:00', '89759', '52000', 20), set('09:00', 'R89759', '52000', 4), set('09:00', 'R191226', '50240', 3), set('09:20', 'R191226', '50240', 2)];
+  const r = shipperReport(list);
+  assert.deepEqual([r.total, r.brands.shopee.qty, r.brands.tiktok.qty], [20, 20, null]);
+  assert.deepEqual([r.returns.total, r.returns.brands.shopee.qty, r.returns.brands.tiktok.qty], [6, 4, 2]);
+  assert.deepEqual(r.returns.offices.map(o => [o.name, o.province, o.total]), [['ลำปาง', 'ปจ.ลำปาง', 4], ['ฮอด', 'ปจ.เชียงใหม่', 2]]);
+  assert.equal(r.returns.missing.length, 1);
+  assert.deepEqual(scopeUploads(list, { category: 'movement' }).map(u => u.group), ['89759']);
+  assert.equal(buildPoints(scopeUploads(list, { category: 'movement' }), D).length, 1);
+  const only = shipperReport(list.slice(1));                           // only files to send back that day
+  assert.deepEqual([only.total, only.returns.total], [null, 6]);
+  assert.equal(officeOverview(list.slice(1)).ship, null);
+  assert.equal(officeOverview(list.slice(1)).mov, null);
+  assert.equal(validGroup('movement', 'R191227'), true);
+  assert.equal(validGroup('movement', 'R1'), false);
+  assert.equal(groupLabel('R191227'), 'TikTok 191227 PickUp (ต้องส่งคืน)');
 });

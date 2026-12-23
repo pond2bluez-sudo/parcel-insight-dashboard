@@ -116,9 +116,15 @@
     <section class="card hidden" id="shipProv">
       <div class="tablehead">
         <div class="withic"><span class="hic red" data-ic="office"></span><h2>ปณ. ปลายทาง แยกตามสังกัด ปจ.</h2><p class="sub" id="shipProvSub">—</p></div>
-        <div class="tools"><button class="btn ghost" id="shipCsv"><i data-ic="download"></i>CSV</button></div>
+        <div class="tools"><div class="segmented" id="shipAll"><button type="button" data-all="" class="active">เฉพาะที่มีงานคงค้าง</button><button type="button" data-all="1">ทุกที่ทำการในสังกัด</button></div><button class="btn ghost" id="shipCsv"><i data-ic="download"></i>CSV</button></div>
       </div>
       <div class="shprovs" id="shipProvGrid"></div>
+    </section>
+    <section class="card shret hidden" id="shipReturn">
+      <div class="tablehead">
+        <div class="withic"><span class="hic red" data-ic="ret"></span><h2>ชิ้นงานต้องส่งคืน</h2><p class="sub" id="shipReturnSub">—</p></div>
+      </div>
+      <div id="shipReturnBody"></div>
     </section>
 
     <section class="kpis" id="kpis" aria-label="ตัวชี้วัดหลัก"></section>
@@ -172,8 +178,7 @@
       </div>
       <div class="formrow"><span class="sub">ใช้เวลาเดียวกับรอบที่มีอยู่:</span><span class="chips" id="upTimeChips"></span></div>
       <div class="stephead"><span class="stepno">2</span>เลือกไฟล์ แล้วตรวจประเภทงานและช่วงวันคงค้างของแต่ละไฟล์</div>
-      <div class="shslothead"><b>Shopee / TikTok ประจำวัน (3 ไฟล์)</b><span class="sub">ในไฟล์ไม่มีรหัสลูกค้า จึงต้องเลือกไฟล์ให้ตรงช่อง</span></div>
-      <div class="shslots" id="upSlots"></div>
+      <div id="upSlots"></div>
       <input type="file" id="upSlotFile" accept=".xlsx,.xls,.csv" hidden>
       <div class="shslothead"><b>COD / Return</b></div>
       <div class="dropzone" id="upDrop" tabindex="0" role="button" aria-label="เลือกไฟล์ Excel">

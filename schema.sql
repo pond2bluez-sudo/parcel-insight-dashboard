@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS auth_attempts (
 CREATE TABLE IF NOT EXISTS report_uploads (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   category TEXT NOT NULL CHECK(category IN ('cod','return','movement')),
-  aging_group TEXT NOT NULL DEFAULT '',          -- cod: 1 | 2-4 | 5 ; return: 1-4 | 5 | 6-7 | 8-14 | 15 ; movement (Shopee / TikTok): customer code 89759 | 191226 | 191227 ('' = old sets)
+  aging_group TEXT NOT NULL DEFAULT '',          -- cod: 1 | 2-4 | 5 ; return: 1-4 | 5 | 6-7 | 8-14 | 15 ; movement (Shopee / TikTok): customer code 89759 | 191226 | 191227, 'R' + code = to send back ('' = old sets)
   report_date TEXT NOT NULL,                     -- YYYY-MM-DD report day
   data_at TEXT NOT NULL,                         -- YYYY-MM-DDTHH:MM data time (may be after midnight of the next day)
   uploaded_at TEXT NOT NULL,                     -- server time the set was saved (UTC ISO-8601)

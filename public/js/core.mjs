@@ -1,6 +1,8 @@
 // Parcel Insight — shared report logic (browser, Worker and tests).
 // All times are Asia/Bangkok wall-clock values (UTC+7, no daylight saving).
 
+import { OFFICE_NAMES, PROVINCE_OFFICES } from './offices.mjs';
+
 // Shopee / TikTok reports arrive as one Excel file per customer code. The file itself does not carry the code.
 export const BRANDS = { shopee: { label: 'Shopee' }, tiktok: { label: 'TikTok' } };
 export const SHIPPERS = [
@@ -8,6 +10,12 @@ export const SHIPPERS = [
   { code: '191226', brand: 'tiktok', name: 'Thai Happy Logistics Ltd.(DropOff)', kind: 'DropOff' },
   { code: '191227', brand: 'tiktok', name: 'Thai Happy Logistics Ltd.(PickUp)', kind: 'PickUp' }
 ];
+// Two kinds of daily file per customer code. Stored group: the code itself, or 'R' + code for parcels to send back.
+export const SHIP_KINDS = [
+  { prefix: '', label: 'ชิ้นงานคงค้าง ณ ปลายทาง' },
+  { prefix: 'R', label: 'ชิ้นงานที่ต้องส่งคืน' }
+];
+export const isReturnGroup = group => /^R\d+$/.test(group || '');
 // Province office (ปจ.) by the first two digits of the office code; delivery centres (DB, e.g. 57701) follow their province.
 const PROVINCES = [['50', 'ปจ.เชียงใหม่'], ['51', 'ปจ.ลำพูน'], ['52', 'ปจ.ลำปาง'], ['53', 'ปจ.อุตรดิตถ์'], ['54', 'ปจ.แพร่'], ['55', 'ปจ.น่าน'], ['56', 'ปจ.พะเยา'], ['57', 'ปจ.เชียงราย'], ['58', 'ปจ.แม่ฮ่องสอน']];
 export const NO_PROVINCE = 'ไม่พบสังกัด';
@@ -20,14 +28,14 @@ export function provinceOf(code) {
 export const CATEGORIES = {
   cod: { label: 'COD Reminder', short: 'COD', groups: ['1', '2-4', '5'], money: true, requireQty: true },
   return: { label: 'Return Minder', short: 'Return', groups: ['1-4', '5', '6-7', '8-14', '15'], money: false, requireQty: true },
-  movement: { label: 'Shopee / TikTok', short: 'Shopee/TikTok', groups: SHIPPERS.map(s => s.code), money: false, requireQty: false }
+  movement: { label: 'Shopee / TikTok', short: 'Shopee/TikTok', groups: SHIP_KINDS.flatMap(k => SHIPPERS.map(s => k.prefix + s.code)), money: false, requireQty: false }
 };
 export const CATEGORY_KEYS = Object.keys(CATEGORIES);
 export const MAX_ROWS = 20000;
 
 export function groupLabel(group) {
-  const s = SHIPPERS.find(x => x.code === group);
-  if (s) return `${BRANDS[s.brand].label} ${s.code}${s.kind ? ' ' + s.kind : ''}`;
+  const back = isReturnGroup(group), s = SHIPPERS.find(x => x.code === (back ? group.slice(1) : group));
+  if (s) return `${BRANDS[s.brand].label} ${s.code}${s.kind ? ' ' + s.kind : ''}${back ? ' (ต้องส่งคืน)' : ''}`;
   return group ? `${group.replace('-', '–')} วัน` : 'ไม่แยกช่วงวัน';
 }
 export function comboLabel(combo) {
@@ -233,7 +241,8 @@ export function summarize(records, { category, mode = 'quantity', hasAmount = fa
 export const comboOf = u => `${u.category}|${u.group || ''}`;
 
 export function scopeUploads(uploads, { category = 'all', group = '' } = {}) {
-  return uploads.filter(u => (category === 'all' || u.category === category) && (!group || u.group === group));
+  // Shopee / TikTok parcels to send back are a separate report and never part of the backlog totals.
+  return uploads.filter(u => (category === 'all' || u.category === category) && (group ? u.group === group : !isReturnGroup(u.group)));
 }
 
 // One point per distinct data time. qty is null when any set in the point has no valid total.
@@ -424,39 +433,45 @@ export function mergeOffices(groups) {
 /**
  * One day's Shopee / TikTok report. Every customer code uses its own latest set (at or before `at`), so files saved at
  * different minutes still make one report; two sets of the same code are never added together.
+ * The top level is the backlog at destination; `returns` holds the parcels to send back, which are not in `total`.
  * Null when the day has no set with a customer code.
  */
 export function shipperReport(uploads, at = '') {
   const list = (uploads || []).filter(u => u.category === 'movement' && (!at || u.dataAt <= at));
+  const main = shipperPart(list, ''), returns = shipperPart(list, 'R');
+  if (!main.dataAt && !returns.dataAt) return null;
+  const provinces = [...PROVINCES.map(p => p[1]), NO_PROVINCE].map(name => {
+    const own = main.offices.filter(o => o.province === name), sum = k => own.reduce((t, o) => t + o[k], 0);
+    const listed = PROVINCE_OFFICES.get(name) || [], busy = new Set(own.map(o => o.code));
+    // offices on the official list with nothing outstanding
+    const idle = listed.filter(o => !busy.has(o.code)).map(o => ({ ...o, province: name, shopee: 0, tiktok: 0, total: 0 }));
+    return { name, offices: own, idle, listed: listed.length, shopee: sum('shopee'), tiktok: sum('tiktok'), total: sum('total') };
+  }).filter(p => p.offices.length || p.listed);
+  return { ...main, provinces, returns };
+}
+function shipperPart(list, prefix) {
   const sources = SHIPPERS.map(s => {
-    const upload = list.filter(u => u.group === s.code).sort((a, b) => (a.dataAt < b.dataAt ? 1 : -1))[0] || null;
+    const upload = list.filter(u => u.group === prefix + s.code).sort((a, b) => (a.dataAt < b.dataAt ? 1 : -1))[0] || null;
     return { ...s, upload, qty: upload ? upload.totalQty : null };
   });
-  if (!sources.some(s => s.upload)) return null;
   const add = (a, b) => (b == null ? a : (a ?? 0) + b);
   const brands = {}, offices = new Map();
   for (const key of Object.keys(BRANDS)) {
-    const own = sources.filter(s => s.brand === key), m = new Map();
+    const own = sources.filter(s => s.brand === key);
     for (const s of own) if (s.qty != null) for (const o of s.upload.offices || []) {
-      const x = m.get(o.code) || { code: o.code, name: o.name || '', province: provinceOf(o.code), qty: 0 };
-      x.qty += o.qty; if (!x.name) x.name = o.name || '';
-      m.set(o.code, x);
-      const y = offices.get(o.code) || { code: o.code, name: '', province: x.province, shopee: 0, tiktok: 0, total: 0 };
-      y[key] += o.qty; y.total += o.qty; if (!y.name) y.name = o.name || '';
-      offices.set(o.code, y);
+      const x = offices.get(o.code) || { code: o.code, name: OFFICE_NAMES.get(o.code) || o.name || '', province: provinceOf(o.code), shopee: 0, tiktok: 0, total: 0 };
+      x[key] += o.qty; x.total += o.qty; if (!x.name) x.name = o.name || '';
+      offices.set(o.code, x);
     }
-    brands[key] = { sources: own, qty: own.reduce((t, s) => add(t, s.qty), null), offices: [...m.values()].sort((a, b) => b.qty - a.qty || a.code.localeCompare(b.code)) };
+    brands[key] = { sources: own, qty: own.reduce((t, s) => add(t, s.qty), null) };
   }
-  const all = [...offices.values()].filter(o => o.total > 0).sort((a, b) => b.total - a.total || a.code.localeCompare(b.code));
-  const provinces = [...PROVINCES.map(p => p[1]), NO_PROVINCE].map(name => {
-    const own = all.filter(o => o.province === name), sum = k => own.reduce((t, o) => t + o[k], 0);
-    return { name, offices: own, shopee: sum('shopee'), tiktok: sum('tiktok'), total: sum('total') };
-  }).filter(p => p.offices.length);
+  const rank = k => [...offices.values()].filter(o => o[k] > 0).sort((a, b) => b[k] - a[k] || a.code.localeCompare(b.code));
+  for (const key of Object.keys(BRANDS)) brands[key].offices = rank(key).map(o => ({ code: o.code, name: o.name, province: o.province, qty: o[key] }));
   return {
-    brands, offices: all, provinces,
+    brands, offices: rank('total'),
     total: sources.reduce((t, s) => add(t, s.qty), null),
-    missing: sources.filter(s => s.qty == null).map(s => groupLabel(s.code)),
-    dataAt: sources.filter(s => s.upload).map(s => s.upload.dataAt).sort().pop()
+    missing: sources.filter(s => s.qty == null).map(s => groupLabel(prefix + s.code)),
+    dataAt: sources.filter(s => s.upload).map(s => s.upload.dataAt).sort().pop() || ''
   };
 }
 
@@ -467,8 +482,8 @@ export function shipperReport(uploads, at = '') {
 export function officeOverview(uploads, at = '') {
   const cod = groupSnapshot(uploads, 'cod', at);
   const ret = groupSnapshot(uploads, 'return', at);
-  const ship = shipperReport(uploads, at);
-  const movList = ship ? [] : (uploads || []).filter(u => u.category === 'movement' && (!at || u.dataAt <= at)); // old sets without a customer code
+  const report = shipperReport(uploads, at), ship = report?.dataAt ? report : null;
+  const movList = ship ? [] : (uploads || []).filter(u => u.category === 'movement' && !u.group && (!at || u.dataAt <= at)); // old sets without a customer code
   const movAt = movList.length ? movList.map(u => u.dataAt).sort().pop() : '';
   const movUps = movList.filter(u => u.dataAt === movAt && u.totalQty != null);
   const m = new Map();
