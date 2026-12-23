@@ -841,3 +841,20 @@ html:is([data-fs="xl"], [data-fs="xxl"]) .shcards { grid-template-columns: repea
   .eline b.money, .eline b.enum { font-size: calc(17px * var(--fs)); } .execitem.focus .eline b.money { font-size: calc(16px * var(--fs)); }
   .ostile b { font-size: calc(17px * var(--fs)); white-space: normal; overflow-wrap: anywhere; } .shcol h4 { flex-wrap: wrap; gap: 2px 6px; padding: 6px 8px; }
 }
+
+/* ---------- ปจ. cards in postcode order, read left to right ---------- */
+.shprovs { columns: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(270px * var(--fs))), 1fr)); gap: 14px; }
+.shprov { margin: 0; display: flex; flex-direction: column; } .shprov .shcols { flex: 1; } .shprovs > .empty { grid-column: 1 / -1; }
+.shprov h3 em { font-style: normal; } .shprov h3 em i { display: inline-block; margin-right: 8px; padding: 1px 7px; border-radius: 7px; background: var(--post-red-soft); color: var(--post-red); font: 800 calc(13px * var(--fs)) 'Manrope', var(--font); vertical-align: 1px; }
+@media print { .shprovs { columns: auto; grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* ---------- save as image: several menus ---------- */
+.capfield { flex: 1 1 100% !important; margin: 0; padding: 0; border: 0; min-width: 0; } .capfield legend { padding: 0; margin-bottom: 6px; font-size: calc(12px * var(--fs)); font-weight: 600; color: var(--ink-2); }
+.capmenus, #capMenus { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.capmenu { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: calc(13.5px * var(--fs)); font-weight: 600; color: var(--ink); cursor: pointer; }
+#capMenus .capmenu { display: inline-flex; align-items: center; margin: 0; font-size: calc(13.5px * var(--fs)); font-weight: 600; color: var(--ink); } #capMenus .capmenu input { flex: none; width: 17px; height: 17px; min-height: 0; margin: 0; padding: 0; }
+.capmenu:has(:checked) { border-color: var(--post-red); background: var(--post-red-soft); } .capmenu input { width: 17px; height: 17px; margin: 0; accent-color: var(--post-red); }
+.cappreview figure { width: 100%; margin: 0; } .cappreview figure + figure { border-top: 6px solid var(--line); }
+.cappreview figcaption { position: sticky; top: 0; padding: 7px 12px; background: var(--card); color: var(--ink); font-size: calc(13px * var(--fs)); font-weight: 700; border-bottom: 1px solid var(--line); }
+#capInfo { overflow-wrap: anywhere; } .cappreview { min-height: 120px; flex: 1 1 auto; height: 46vh; }
+@media (max-width: 720px) { .cappreview { height: 34vh; } .capmenu { padding: 7px 10px; } }

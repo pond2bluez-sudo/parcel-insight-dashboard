@@ -445,7 +445,7 @@ export function shipperReport(uploads, at = '') {
     const listed = PROVINCE_OFFICES.get(name) || [], busy = new Set(own.map(o => o.code));
     // offices on the official list with nothing outstanding
     const idle = listed.filter(o => !busy.has(o.code)).map(o => ({ ...o, province: name, shopee: 0, tiktok: 0, total: 0 }));
-    return { name, offices: own, idle, listed: listed.length, shopee: sum('shopee'), tiktok: sum('tiktok'), total: sum('total') };
+    return { name, prefix: PROVINCES.find(p => p[1] === name)?.[0] || '', offices: own, idle, listed: listed.length, shopee: sum('shopee'), tiktok: sum('tiktok'), total: sum('total') };
   }).filter(p => p.offices.length || p.listed);
   return { ...main, provinces, returns, repeated: repeatedSets([...sourcesOf(main), ...sourcesOf(returns)]) };
 }

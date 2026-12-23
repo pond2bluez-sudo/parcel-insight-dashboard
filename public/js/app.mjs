@@ -860,7 +860,21 @@ function init() {
   };
   $('printBtn').onclick = () => window.print();
   window.addEventListener('beforeprint', () => { $('printHead').innerHTML = reportHead('พิมพ์เมื่อ'); });
-  initCapture({ toast, allRows: on => { state.officeAll = on; render(); }, info: () => ({ page: TITLES[state.category], head: reportHead('บันทึกภาพเมื่อ'), file: `QMS_${state.category === 'all' ? 'overview' : state.category}_${state.date}_${bangkokNow().time.replace(':', '')}` }) });
+  /** Shows another menu just long enough to copy it, with its latest data and no search filter, then restores the user's own view. */
+  const showMenu = (cat, fn) => {
+    if (cat === state.category) return fn();
+    const { category, group, viewAt, customBase, hidden, setPage, officePage } = state, top = window.scrollY;
+    const search = [$('trendSearch'), $('officeSearch')].map(i => [i, i.value]);
+    Object.assign(state, { category: cat, group: '', viewAt: '', customBase: '', hidden: new Set(), setPage: 1, officePage: 1 });
+    search.forEach(([i]) => { i.value = ''; });
+    try { render(); return fn(); }
+    finally {
+      Object.assign(state, { category, group, viewAt, customBase, hidden, setPage, officePage });
+      search.forEach(([i, v]) => { i.value = v; });
+      render(); window.scrollTo({ top, behavior: 'instant' });
+    }
+  };
+  initCapture({ menus: TITLES, current: () => state.category, showMenu, toast, allRows: on => { state.officeAll = on; render(); }, info: () => ({ head: reportHead('บันทึกภาพเมื่อ'), file: `QMS_${state.category === 'all' ? 'overview' : state.category}_${state.date}_${bangkokNow().time.replace(':', '')}` }) });
   $('trendCsv').onclick = () => csvDownload(`trend-${state.category}-${state.date}.csv`, [
     ['ครั้งที่', 'เวลาอัปโหลด', 'จำนวนชิ้นงาน', 'เวลาเปรียบเทียบ', 'ระยะเวลา(นาที)', 'ผลต่างจำนวนชิ้น', 'เปอร์เซ็นต์เปลี่ยนแปลง', 'อัตราลดลงต่อชั่วโมง', 'แนวโน้ม', 'หมายเหตุ'],
     ...(state.trendRows || []).map(r => [r.seq, r.point.label, r.point.qty ?? '', r.base?.label ?? '', r.cmp?.minutes ?? '', r.cmp?.comparable ? r.cmp.diff : '',

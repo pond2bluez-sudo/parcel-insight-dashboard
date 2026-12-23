@@ -318,3 +318,9 @@ test('Shopee / TikTok: the same file saved under two codes is flagged', () => {
   assert.deepEqual(shipperReport([set('89759', [5, 4, 3]), set('191226', [5, 4, 2])]).repeated, []);
   assert.deepEqual(shipperReport([set('89759', [1]), set('191226', [1])]).repeated, []); // too few offices to tell
 });
+
+test('Shopee / TikTok: province offices come in postcode order', () => {
+  const r = shipperReport([up('09:00', 10, { category: 'movement', group: '89759', offices: [{ code: '58110', name: '', qty: 9, amount: null }, { code: '50270', name: '', qty: 1, amount: null }] })]);
+  assert.deepEqual(r.provinces.map(p => p.prefix), ['50', '51', '52', '53', '54', '55', '56', '57', '58']);
+  assert.deepEqual(r.provinces.slice(0, 9).map(p => p.name), ['ปจ.เชียงใหม่', 'ปจ.ลำพูน', 'ปจ.ลำปาง', 'ปจ.อุตรดิตถ์', 'ปจ.แพร่', 'ปจ.น่าน', 'ปจ.พะเยา', 'ปจ.เชียงราย', 'ปจ.แม่ฮ่องสอน']);
+});

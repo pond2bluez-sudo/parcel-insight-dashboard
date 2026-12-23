@@ -53,7 +53,7 @@ function execCard(r) {
 }
 
 function drawProvinces() {
-  const r = view.report, list = byBacklog(r).filter(p => view.all || p.offices.length);
+  const r = view.report, list = r.provinces.filter(p => view.all || p.offices.length); // postcode order: 50 เชียงใหม่ … 58 แม่ฮ่องสอน
   $('shipProvSub').textContent = `${fmtInt(r.offices.length)} ที่ทำการมีงานคงค้าง ใน ${fmtInt(r.provinces.filter(p => p.offices.length).length)} ปจ. · รายชื่อในสังกัดทั้งหมด ${fmtInt(r.provinces.reduce((t, p) => t + p.listed, 0))} แห่ง · ${thaiDate(view.date)}`;
   $('shipProvGrid').innerHTML = list.map(p => provinceCard(p, r)).join('') || `<div class="empty">${r.total == null ? 'ยังไม่มีไฟล์ชิ้นงานคงค้าง ณ ปลายทาง' : 'ไม่มีที่ทำการที่มีงานคงค้าง'}</div>`;
   document.querySelectorAll('#shipAll button').forEach(b => b.classList.toggle('active', !!b.dataset.all === view.all));
@@ -99,7 +99,7 @@ function provinceCard(p, r) {
     const list = [...p.offices, ...p.idle].filter(o => view.all || o[k] > 0).sort((a, b) => b[k] - a[k] || a.code.localeCompare(b.code));
     return `<div class="shcol ${k}"><h4>${brandIc(k)}${BRANDS[k].label}<b>${fmtInt(p[k])}</b></h4>${list.length ? `<ul>${list.map(o => `<li${o[k] ? '' : ' class="zero"'} title="${esc(o.code)} ${esc(o.name)}"><span>${esc(officeName(o))}</span><b>${fmtInt(o[k])}</b></li>`).join('')}</ul>` : '<p>ไม่มีงานคงค้าง</p>'}</div>`;
   };
-  return `<article class="shprov"><h3>${esc(p.name)}<span>รวม <b>${fmtInt(p.total)}</b> ชิ้น</span><small>มีงานคงค้าง ${fmtInt(p.offices.length)} แห่ง${p.listed ? ` · ในสังกัด ${fmtInt(p.listed)} แห่ง` : ''}</small></h3><div class="shcols">${BRAND_KEYS.map(col).join('')}</div></article>`;
+  return `<article class="shprov"><h3><em>${p.prefix ? `<i title="รหัสไปรษณีย์ขึ้นต้น ${p.prefix}">${p.prefix}</i>` : ''}${esc(p.name)}</em><span>รวม <b>${fmtInt(p.total)}</b> ชิ้น</span><small>มีงานคงค้าง ${fmtInt(p.offices.length)} แห่ง${p.listed ? ` · ในสังกัด ${fmtInt(p.listed)} แห่ง` : ''}</small></h3><div class="shcols">${BRAND_KEYS.map(col).join('')}</div></article>`;
 }
 
 /* ---------- daily upload slots: one per customer code ---------- */
