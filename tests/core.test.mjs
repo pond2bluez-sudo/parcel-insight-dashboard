@@ -300,6 +300,8 @@ test('Shopee / TikTok parcels to send back: own report, never in the backlog', (
   assert.deepEqual([r.returns.total, r.returns.brands.shopee.qty, r.returns.brands.tiktok.qty], [6, 4, 2]);
   assert.deepEqual(r.returns.offices.map(o => [o.name, o.province, o.total]), [['ลำปาง', 'ปจ.ลำปาง', 4], ['ฮอด', 'ปจ.เชียงใหม่', 2]]);
   assert.equal(r.returns.missing.length, 1);
+  assert.deepEqual([r.invalid, r.returns.invalid], [[], []]);           // no file is not a fault
+  assert.deepEqual(shipperReport([...list, set('09:30', '191226', '50240', null)]).invalid, ['TikTok 191226 DropOff']); // a file without a usable total is
   assert.deepEqual(scopeUploads(list, { category: 'movement' }).map(u => u.group), ['89759']);
   assert.equal(buildPoints(scopeUploads(list, { category: 'movement' }), D).length, 1);
   const only = shipperReport(list.slice(1));                           // only files to send back that day

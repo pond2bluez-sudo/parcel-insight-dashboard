@@ -49,7 +49,7 @@ export function renderBreakdown({ uploads, category, viewAt, date }) {
   if (show.includes('codChartCard')) renderCombo(); // last: it fills the height its neighbour gives the row
 }
 
-const timeNote = s => `ข้อมูล ณ ${timeLabel(s.dataAt, view.date)} น.${s.complete ? '' : ` · <span class="t-up">ไม่ครบ: ${[...s.missing.map(g => groupLabel(g) + ' (ไม่มีไฟล์)'), ...s.invalid.map(g => groupLabel(g) + ' (จำนวนไม่ถูกต้อง)')].join(', ')} — ยอดรวมเฉพาะช่วงที่มีข้อมูล</span>`}`;
+const timeNote = s => `ข้อมูล ณ ${timeLabel(s.dataAt, view.date)} น.${s.invalid.length ? ` · <span class="t-up">จำนวนไม่ถูกต้อง: ${s.invalid.map(groupLabel).join(', ')} — ยอดรวมไม่นับช่วงนี้</span>` : ''}`;
 const emptyCard = (tag, cls, icon, text) => `<div class="bdhead"><span class="bdtag ${cls}">${tag}</span><span class="bdicon ${cls}">${icon}</span></div><div class="empty small">${text}</div>`;
 
 /* ---------- summary cards ---------- */

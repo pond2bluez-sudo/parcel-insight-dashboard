@@ -484,6 +484,7 @@ function shipperPart(list, prefix) {
     brands, offices: rank('total'),
     total: sources.reduce((t, s) => add(t, s.qty), null),
     missing: sources.filter(s => s.qty == null).map(s => groupLabel(prefix + s.code)),
+    invalid: sources.filter(s => s.upload && s.qty == null).map(s => groupLabel(prefix + s.code)), // saved, but without a usable total
     dataAt: sources.filter(s => s.upload).map(s => s.upload.dataAt).sort().pop() || ''
   };
 }
@@ -518,7 +519,7 @@ export function officeOverview(uploads, at = '') {
   const crit = ret ? ret.groups.filter(g => (g.group === '8-14' || g.group === '15') && !g.missing && !g.invalid).reduce((s, g) => s + g.qty, 0) : 0;
   return {
     rows,
-    cod: cod && { dataAt: cod.dataAt, qty: cod.totalQty, amount: cod.totalAmount, complete: cod.complete },
+    cod: cod && { dataAt: cod.dataAt, qty: cod.totalQty, amount: cod.totalAmount, complete: cod.complete, invalid: cod.invalid },
     ret: ret && { dataAt: ret.dataAt, qty: ret.totalQty, crit, complete: ret.complete },
     ship: ship && { dataAt: ship.dataAt, shopee: ship.brands.shopee.qty, tiktok: ship.brands.tiktok.qty, missing: ship.missing },
     mov: movAt ? { dataAt: movAt, qty: movUps.reduce((s, u) => s + u.totalQty, 0) } : null

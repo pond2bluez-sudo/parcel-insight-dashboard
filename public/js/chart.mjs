@@ -130,7 +130,7 @@ export function renderLineChart(host, series, { hidden = new Set(), tooltip, emp
         const cmp = prev ? comparePoints(p, prev) : null;
         const c = changeText(cmp);
         html += `<div class="tt-sub tt-${c.cls}">${prev ? `เทียบ ${esc(prev.label)} (${durationLabel(cmp.minutes)}): ` : ''}${esc(c.text)}</div>`;
-        if (!p.complete && p.missing.length) html += `<div class="tt-sub tt-up">ข้อมูลไม่ครบ: ขาด ${esc(p.missingLabels)}</div>`;
+        if (!p.complete && p.missing.length) html += `<div class="tt-sub">รอบนี้ไม่มีข้อมูล ${esc(p.missingLabels)}</div>`;
       }
     }
     tooltip.innerHTML = `<div class="tt-time">เวลา ${esc(clock(best))} น.</div>${html}`;

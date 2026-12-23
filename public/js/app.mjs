@@ -154,7 +154,7 @@ function renderSelectors(points) {
   const opts = (sel, value, list, first) => {
     sel.replaceChildren();
     if (first) sel.add(new Option(first, ''));
-    list.forEach(p => sel.add(new Option(`${p.label} น.${p.complete ? '' : ' (ข้อมูลไม่ครบ)'}`, p.dataAt)));
+    list.forEach(p => sel.add(new Option(`${p.label} น.${p.qty == null ? ' (จำนวนไม่ถูกต้อง)' : ''}`, p.dataAt)));
     sel.value = value;
     sel.disabled = !list.length;
   };
@@ -228,7 +228,7 @@ function renderChart() {
   }));
   state.lastSeries = series;
   renderLineChart($('lineChart'), series, { hidden: state.hidden, tooltip: $('tooltip'), emptyText: `ยังไม่มีชุดข้อมูลในวันที่ ${thaiDate(state.date)} — ระบบไม่สร้างข้อมูลสมมติในเวลาที่ไม่มีไฟล์` });
-  $('chartSub').textContent = 'จุดทึบ = ข้อมูลครบ · จุดโปร่ง = ข้อมูลบางหมวด/ช่วงวันไม่ครบ · เส้นประ = เปรียบเทียบไม่ได้ · ! = จำนวนชิ้นไม่ถูกต้อง';
+  $('chartSub').textContent = 'จุดทึบ = ข้อมูลครบ · จุดโปร่ง = รอบที่บางหมวด/ช่วงวันไม่มีข้อมูล · เส้นประ = เปรียบเทียบไม่ได้ · ! = จำนวนชิ้นไม่ถูกต้อง';
 }
 
 function cmpCells(cmp) {
@@ -249,7 +249,7 @@ function trendNote(r) {
   if (r.cmp && !r.cmp.comparable) notes.push(r.cmp.reason);
   else if (r.cmp && r.cmp.reason) notes.push(r.cmp.reason);
   if (p.qty == null) notes.push(p.invalidReasons.join(' · '));
-  if (!p.complete && p.missing.length) notes.push(`ข้อมูลไม่ครบ: ขาด ${p.missingLabels}`);
+  if (!p.complete && p.missing.length) notes.push(`รอบนี้ไม่มีข้อมูล ${p.missingLabels}`);
   if (p.legacy) notes.push('ข้อมูลเดิมบันทึกระดับชั่วโมง');
   return notes.join(' · ');
 }
@@ -371,10 +371,10 @@ function renderOfficeOverview() {
   const tile = (cls, label, value, unit, note) => '<div class="ostile ' + cls + '"><span>' + (cls === 'shopee' || cls === 'tiktok' ? brandIc(cls) : '<i class="oic">' + ic(TILE_IC[cls]) + '</i>') + label + '</span><b>' + value + '<small>' + unit + '</small></b><em>' + note + '</em></div>';
   $('officeSummary').classList.remove('hidden');
   $('officeSummary').innerHTML =
-    tile('cod', 'COD ค้างส่งเงิน · ชิ้นงานทั้งหมด', v.cod && v.cod.qty != null ? fmtInt(v.cod.qty) : '—', 'ชิ้น', 'ข้อมูล ณ ' + at(v.cod) + (v.cod && !v.cod.complete ? ' · ช่วงวันไม่ครบ' : '')) +
+    tile('cod', 'COD ค้างส่งเงิน · ชิ้นงานทั้งหมด', v.cod && v.cod.qty != null ? fmtInt(v.cod.qty) : '—', 'ชิ้น', 'ข้อมูล ณ ' + at(v.cod) + (v.cod?.invalid.length ? ' · จำนวนไม่ถูกต้อง ' + v.cod.invalid.map(groupLabel).join(', ') : '')) +
     tile('money', 'COD จำนวนเงินค้างส่งทั้งหมด', v.cod && v.cod.amount != null ? fmtMoney(v.cod.amount) : '—', 'บาท', 'รวมทุกช่วงวันที่มีข้อมูล') +
     tile('ret', 'Return Minder · ชิ้นงานทั้งหมด', v.ret && v.ret.qty != null ? fmtInt(v.ret.qty) : '—', 'ชิ้น', 'ข้อมูล ณ ' + at(v.ret) + (v.ret ? ' · วิกฤต 8-15 วัน ' + fmtInt(v.ret.crit) + ' ชิ้น' : '')) +
-    (v.ship ? ['shopee', 'tiktok'].map(k => tile(k, (k === 'shopee' ? 'Shopee' : 'TikTok') + ' · ชิ้นงานคงค้าง', v.ship[k] == null ? '—' : fmtInt(v.ship[k]), 'ชิ้น', v.ship[k] == null ? 'ยังไม่มีไฟล์' : 'ข้อมูล ณ ' + at(v.ship))).join('') : '') +
+    (v.ship ? ['shopee', 'tiktok'].map(k => tile(k, (k === 'shopee' ? 'Shopee' : 'TikTok') + ' · ชิ้นงานคงค้าง', v.ship[k] == null ? '—' : fmtInt(v.ship[k]), 'ชิ้น', v.ship[k] == null ? 'ไม่มีข้อมูล' : 'ข้อมูล ณ ' + at(v.ship))).join('') : '') +
     (v.mov ? tile('mov', 'Movement เดิม · ชิ้นงานทั้งหมด', fmtInt(v.mov.qty), 'ชิ้น', 'ข้อมูล ณ ' + at(v.mov)) : '') +
     tile('ofc', 'จำนวนที่ทำการที่มีงานคงค้าง', fmtInt(v.rows.filter(r => r.total > 0).length), 'แห่ง', 'จาก COD และ Return');
   const sum = key => rows.reduce((s, r) => s + (r[key] || 0), 0);
@@ -424,7 +424,7 @@ function renderExec() {
   const topCod = v.rows.filter(r => r.codAmount).sort((a, b) => b.codAmount - a.codAmount)[0];
   const topCrit = v.rows.filter(r => r.retCrit).sort((a, b) => b.retCrit - a.retCrit)[0];
   const item = (cls, icon, label, big, lines) => '<div class="execitem ' + cls + '"><div class="eicon">' + icon + '</div><div class="ebody"><div class="elabel">' + label + '</div><div class="ebig">' + big + '</div>' + lines.filter(Boolean).map(l => '<div class="eline">' + l + '</div>').join('') + '</div></div>';
-  const miss = s => (s && !s.complete ? '<span class="t-up">ข้อมูลไม่ครบ: ' + esc([...s.missing, ...s.invalid].map(groupLabel).join(', ')) + '</span>' : '');
+  const miss = s => (s && s.invalid.length ? '<span class="t-up">จำนวนไม่ถูกต้อง: ' + esc(s.invalid.map(groupLabel).join(', ')) + '</span>' : ''); // a day range without a file is normal and not a warning
   $('execGrid').innerHTML = [
     item('cod', ic('cash'), 'COD ค้างส่งเงิน', cod && cod.totalQty != null ? fmtInt(cod.totalQty) + ' <small>ชิ้น</small>' : '<span class="t-none">ไม่มีข้อมูล</span>',
       cod ? [cod.totalAmount == null ? '' : '<span class="ecap">เงินค้างส่ง</span><b class="money">' + fmtMoney(cod.totalAmount) + '</b> <small>บาท</small>', trendOf('cod'), cod5 && !cod5.missing ? 'ค้างส่ง 5 วัน: ' + (cod5.qty > 0 ? '<b class="t-up">' + fmtInt(cod5.qty) + ' ชิ้น</b>' : '<b class="t-down">0 ชิ้น ✓</b>') : '', miss(cod)] : []),
