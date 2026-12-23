@@ -797,3 +797,47 @@ h2 .lock { margin-left: 6px; vertical-align: middle; }
 @media (max-width: 720px) { .shrank .shstack, .shrank .pct, .shrank tr > :first-child { display: none; } .shrank tr > :nth-child(2) { padding-left: 14px; } .shrank td, .shrank th { padding: 8px 6px; } .shrank td.sum { font-size: calc(17px * var(--fs)); } }
 @media print { .shstack i, .shrankhead i { print-color-adjust: exact; -webkit-print-color-adjust: exact; } .shexec, .shfact { break-inside: avoid; } }
 .shscroll { overflow-x: auto; }
+
+/* ---------- brand marks ---------- */
+.bic { --b: 32px; flex: none; display: inline-grid; place-items: center; width: calc(var(--b) * var(--fs)); height: calc(var(--b) * var(--fs)); border-radius: 27%; background: #fff; box-shadow: 0 1px 4px rgba(15, 27, 51, .22); vertical-align: middle; }
+.bic svg { width: 68%; height: 68%; display: block; } .bic.sum { color: var(--shipsum); } .bic.back { color: var(--shret); }
+.brandpair { position: relative; } .brandpair .bic { --b: 17px; position: absolute; width: var(--b); height: var(--b); } .brandpair .bic.shopee { left: calc(50% - 14px); top: calc(50% - 13px); } .brandpair .bic.tiktok { left: calc(50% - 3px); top: calc(50% - 4px); }
+b.brandpair { display: block; width: 30px; height: 26px; margin: 0 auto; }
+.shtop header h2, .shcol h4, .thb { display: flex; align-items: center; gap: 8px; } .shtop header { align-items: center; } .shtop .bic { --b: 30px; }
+.shcol h4 .bic { --b: 20px; } .shcol h4 b { margin-left: auto; } .thb { justify-content: flex-end; gap: 6px; } .thb .bic { --b: 20px; }
+.ostile .bic { --b: 24px; margin-right: 8px; } .shslot .bic { --b: 36px; margin-left: auto; }
+
+/* ---------- Shopee / TikTok cards sized to the screen ---------- */
+.shcards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (min-width: 1200px) { .shcards { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+html:is([data-fs="xl"], [data-fs="xxl"]) .shcards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.shcard { container-type: inline-size; padding: 12px 16px; }
+.shcard h2 { display: flex; align-items: center; gap: 10px; font-size: calc(18px * var(--fs)); line-height: 1.25; }
+.shcard .bic { --b: 38px; }
+.shbig { margin-top: 4px; font-size: calc(clamp(28px, 17cqi, 42px) * var(--fs)); } .shbig small { font-size: calc(clamp(14px, 7cqi, 18px) * var(--fs)); margin-left: 6px; }
+.shcard ul { margin-top: 6px; padding-top: 8px; }
+.shmiss.dup { background: var(--up); color: #fff; } .shmiss.dup .ic { width: 17px; height: 17px; margin-right: 8px; vertical-align: -3px; }
+.shfact { padding: 10px 14px; gap: 0; } .shfact b { font-size: calc(17px * var(--fs)); } .shfact strong { font-size: calc(23px * var(--fs)); }
+@media (max-width: 720px) {
+  .shcards { gap: 10px; } .shcard { padding: 10px 12px; } .shcard .bic { --b: 30px; } .shcard h2 { font-size: calc(15px * var(--fs)); gap: 8px; } .shcard ul { font-size: calc(12px * var(--fs)); }
+  html:is([data-fs="xl"], [data-fs="xxl"]) .shcards { grid-template-columns: minmax(0, 1fr); }
+}
+@media (min-width: 721px) { .osum:has(.shopee) { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1700px) { .osum:has(.shopee) { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+
+/* ---------- executive summary: compact cards ---------- */
+.execcard { padding: 14px 16px; } .exechead { margin-bottom: 10px; } .execgrid { gap: 10px; }
+.execitem { grid-template-columns: 30px minmax(0, 1fr); column-gap: 9px; padding: 10px 12px; border-radius: 12px; }
+.eicon { width: 30px; height: 30px; border-radius: 9px; } .eicon .ic { width: 17px; height: 17px; }
+.elabel { font-size: calc(13.5px * var(--fs)); } .ebig { font-size: calc(28px * var(--fs)); margin-top: 4px; letter-spacing: -.5px; } .ebig small { font-size: calc(13px * var(--fs)); }
+.eline { margin-top: 3px; font-size: calc(12px * var(--fs)); line-height: 1.4; } .eline small { font-size: calc(12px * var(--fs)); } .ecap { font-size: calc(11.5px * var(--fs)); }
+.eline b.money, .eline b.enum { font-size: calc(20px * var(--fs)); } .eline b.ename { font-size: calc(15.5px * var(--fs)); line-height: 1.3; } .execitem.focus .eline b.money { font-size: calc(17px * var(--fs)); }
+.execitem.focus .eline + .eline { padding-top: 5px; margin-top: 5px; }
+@media print { .bic { print-color-adjust: exact; -webkit-print-color-adjust: exact; box-shadow: none; } .shcards { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 960px) { .execgrid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 720px) {
+  .execcard { padding: 12px; } .execgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .execitem { padding: 9px 10px; grid-template-columns: 24px minmax(0, 1fr); column-gap: 7px; }
+  .eicon { width: 24px; height: 24px; border-radius: 7px; } .eicon .ic { width: 14px; height: 14px; } .elabel { font-size: calc(12.5px * var(--fs)); } .ebig { font-size: calc(24px * var(--fs)); }
+  .eline b.money, .eline b.enum { font-size: calc(17px * var(--fs)); } .execitem.focus .eline b.money { font-size: calc(16px * var(--fs)); }
+  .ostile b { font-size: calc(17px * var(--fs)); white-space: normal; overflow-wrap: anywhere; } .shcol h4 { flex-wrap: wrap; gap: 2px 6px; padding: 6px 8px; }
+}

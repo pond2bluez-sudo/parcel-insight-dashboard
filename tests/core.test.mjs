@@ -310,3 +310,11 @@ test('Shopee / TikTok parcels to send back: own report, never in the backlog', (
   assert.equal(validGroup('movement', 'R1'), false);
   assert.equal(groupLabel('R191227'), 'TikTok 191227 PickUp (ต้องส่งคืน)');
 });
+
+test('Shopee / TikTok: the same file saved under two codes is flagged', () => {
+  const set = (group, qtys) => up('09:00', qtys.reduce((a, b) => a + b, 0), { category: 'movement', group, offices: qtys.map((qty, i) => ({ code: String(57100 + i * 10), name: '', qty, amount: null })) });
+  assert.deepEqual(shipperReport([set('89759', [5, 4, 3]), set('191226', [5, 4, 3])]).repeated, [{ a: '89759', b: '191226', qty: 12 }]);
+  assert.equal(shipperReport([set('191226', [5, 4, 3]), set('R191226', [5, 4, 3])]).repeated.length, 1);
+  assert.deepEqual(shipperReport([set('89759', [5, 4, 3]), set('191226', [5, 4, 2])]).repeated, []);
+  assert.deepEqual(shipperReport([set('89759', [1]), set('191226', [1])]).repeated, []); // too few offices to tell
+});

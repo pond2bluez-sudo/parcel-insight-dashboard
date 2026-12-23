@@ -5,7 +5,7 @@ import {
 } from './core.mjs';
 import { renderLineChart, changeText } from './chart.mjs';
 import { renderBreakdown, initBreakdown } from './breakdown.mjs';
-import { ic, hydrateIcons } from './icons.mjs';
+import { ic, brandIc, hydrateIcons } from './icons.mjs';
 import { initTheme, initFontSize, initPrint, isDark } from './theme.mjs';
 import { initCapture } from './capture.mjs';
 import { renderShippers, renderSlots, initShippers } from './shippers.mjs';
@@ -366,8 +366,8 @@ function renderOfficeOverview() {
   const cols = OV_COLS.filter(c => (c[0] === 'movQty' ? v.mov : c[0] === 'shopee' || c[0] === 'tiktok' ? v.ship : true));
   $('officeTitle').textContent = 'ที่ทำการคงค้าง — ภาพรวม COD และ Return' + (v.ship ? ' · Shopee / TikTok' : '');
   $('officeSub').textContent = 'แต่ละหมวดใช้ชุดข้อมูลเวลาล่าสุดของหมวดนั้น (หรือเวลาที่เลือก) · คลิกหัวตารางเพื่อเรียงลำดับ' + (v.ship ? ' · Shopee / TikTok แสดงแยก ไม่รวมในยอดรวม เพราะอาจเป็นชิ้นเดียวกับ Return' : '');
-  const TILE_IC = { cod: 'box', money: 'cash', ret: 'ret', mov: 'swap', shopee: 'bag', tiktok: 'bag', ofc: 'office' };
-  const tile = (cls, label, value, unit, note) => '<div class="ostile ' + cls + '"><span><i class="oic">' + ic(TILE_IC[cls]) + '</i>' + label + '</span><b>' + value + '<small>' + unit + '</small></b><em>' + note + '</em></div>';
+  const TILE_IC = { cod: 'box', money: 'cash', ret: 'ret', mov: 'swap', ofc: 'office' };
+  const tile = (cls, label, value, unit, note) => '<div class="ostile ' + cls + '"><span>' + (cls === 'shopee' || cls === 'tiktok' ? brandIc(cls) : '<i class="oic">' + ic(TILE_IC[cls]) + '</i>') + label + '</span><b>' + value + '<small>' + unit + '</small></b><em>' + note + '</em></div>';
   $('officeSummary').classList.remove('hidden');
   $('officeSummary').innerHTML =
     tile('cod', 'COD ค้างส่งเงิน · ชิ้นงานทั้งหมด', v.cod && v.cod.qty != null ? fmtInt(v.cod.qty) : '—', 'ชิ้น', 'ข้อมูล ณ ' + at(v.cod) + (v.cod && !v.cod.complete ? ' · ช่วงวันไม่ครบ' : '')) +
@@ -403,7 +403,7 @@ function renderExec() {
   const trendOf = cat => {
     const pts = buildPoints(scopeUploads(state.uploads, { category: cat, group: '' }), state.date).filter(p => !at || p.dataAt <= at);
     const s = daySummary(pts), c = s.cmp;
-    if (!c || !c.comparable) return '<span class="t-none">ยังเปรียบเทียบระหว่างวันไม่ได้' + (c && c.reason ? ' (' + esc(c.reason) + ')' : pts.length < 2 ? ' (มีข้อมูลช่วงเดียว)' : '') + '</span>';
+    if (!c || !c.comparable) return '<span class="t-none">ยังเทียบไม่ได้' + (c && c.reason ? ' (' + esc(c.reason) + ')' : pts.length < 2 ? ' (มีข้อมูลช่วงเดียว)' : '') + '</span>';
     const cls = trendCls(c.diff);
     return chip(cls, (c.diff < 0 ? 'ลดลง ' : c.diff > 0 ? 'เพิ่มขึ้น ' : 'คงที่ ') + fmtInt(Math.abs(c.diff)) + ' ชิ้น' + (c.pctDecrease == null ? '' : ' (' + fmtPct(Math.abs(c.pctDecrease)) + ')')) + ' ตั้งแต่ ' + s.first.label + ' น.';
   };
@@ -676,6 +676,7 @@ async function refreshQueue() {
     if (twin) it.sum.warnings.unshift({ reason: `ข้อมูลเหมือนกับไฟล์ของ ${groupLabel(twin.group)} ทุกแถว — ตรวจว่าเลือกไฟล์ถูกช่องหรือไม่` });
     // The same mistake against a set that is already saved for this day, e.g. the backlog file put in the send-back slot.
     const twinSaved = !twin && it.cat === 'movement' && it.sum.valid && it.sum.offices.length ? savedDay.find(u => u.source === 'upload' && u.category === 'movement' && u.group && u.group !== it.group && byOffice(u.offices) === byOffice(it.sum.offices)) : null;
+    it.twin = twin || twinSaved ? groupLabel((twin || twinSaved).group) : '';
     if (twinSaved) it.sum.warnings.unshift({ reason: `ข้อมูลเหมือนกับชุด ${groupLabel(twinSaved.group)} ที่บันทึกไว้แล้วทุกที่ทำการ — ตรวจว่าเลือกไฟล์ถูกช่องหรือไม่` });
     const needGroup = CATEGORIES[it.cat].groups.length > 0;
     it.match = dataAt ? existing.find(u => u.source === 'upload' && u.category === it.cat && u.group === it.group && u.dataAt === dataAt) || null : null;
@@ -684,6 +685,7 @@ async function refreshQueue() {
       : needGroup && !it.group ? (it.cat === 'movement' ? 'เลือกรหัสลูกค้า' : 'เลือกช่วงวันคงค้าง')
       : it.dupInBatch ? 'ประเภทงานและช่วงวัน/รหัสลูกค้าซ้ำกับไฟล์อื่นในรายการนี้'
       : !dataAt ? 'ระบุวันที่และเวลาของชุดข้อมูล'
+      : it.twin && !it.okTwin ? `ข้อมูลซ้ำกับ ${it.twin} — เปลี่ยนไฟล์ หรือติ๊กยืนยัน`
       : it.match && !it.confirm ? 'มีชุดเดิมที่เวลาเดียวกัน — ติ๊กยืนยันเพื่อแทนที่'
       : '';
     if (it.status !== 'error' || it.sum) it.status = it.problem ? 'blocked' : 'ready';
@@ -714,6 +716,7 @@ function itemHtml(it) {
       ${isCod ? `<div class="qstat"><b>${fmtMoney(s.totalAmount)}</b><span>เงินค้างส่ง (บาท)</span></div>` : ''}
     </div>
     <div class="qmsg">${badge}${it.message ? ` <span class="${it.status === 'blocked' ? 'issue' : 'sub'}">${esc(it.message)}</span>` : ''}</div>
+    ${it.twin ? `<div class="qmatch"><label class="check"><input type="checkbox" data-f="okTwin"${it.okTwin ? ' checked' : ''}> ตรวจแล้วว่าเป็นไฟล์ของช่องนี้จริง ถึงข้อมูลจะเหมือนกับ ${esc(it.twin)}</label></div>` : ''}
     ${it.match ? `<div class="qmatch"><b>ชุดเดิมที่ตรงกัน:</b> ${esc(comboLabel(it.cat + '|' + it.group))} · ${esc(thaiDate(date, true))} ${esc(timeLabel(dataAt, date))} น. · ${fmtInt(it.match.totalQty)} ชิ้น · ${fmtInt(it.match.rowCount)} แถว · ไฟล์ ${esc(it.match.fileName || '—')} · บันทึกเมื่อ ${esc(bkkTime(it.match.uploadedAt).time || '—')} น.
       <label class="check"><input type="checkbox" data-f="confirm"${it.confirm ? ' checked' : ''}> ยืนยันแทนที่ชุดเดิมด้วยไฟล์นี้</label></div>` : ''}
     ${s.issues.length ? `<div class="issue"><b>ข้อมูลจำนวนชิ้นไม่ถูกต้อง ${fmtInt(s.issues.length)} รายการ</b></div>${list(s.issues, 'issue')}` : ''}
@@ -802,9 +805,10 @@ function initUpload() {
     const it = itemOf(e.target);
     if (!it) return;
     const f = e.target.dataset.f, col = e.target.dataset.col;
-    if (f === 'cat') { it.cat = e.target.value; it.group = guessGroup(it.fileName, it.cat); it.confirm = false; }
-    else if (f === 'group') { it.group = e.target.value; it.confirm = false; }
+    if (f === 'cat') { it.cat = e.target.value; it.group = guessGroup(it.fileName, it.cat); it.confirm = it.okTwin = false; }
+    else if (f === 'group') { it.group = e.target.value; it.confirm = it.okTwin = false; }
     else if (f === 'confirm') it.confirm = e.target.checked;
+    else if (f === 'okTwin') it.okTwin = e.target.checked;
     else if (col) it.cols[col] = Number(e.target.value);
     it.message = '';
     refreshQueue();

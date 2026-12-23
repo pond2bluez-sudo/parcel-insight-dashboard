@@ -1,6 +1,6 @@
 // Shopee / TikTok page: totals, Top 10 per brand, and destination offices grouped by province office (ปจ.).
-import { BRANDS, SHIPPERS, SHIP_KINDS, shipperReport, timeLabel, thaiDate, fmtInt, fmtPct } from './core.mjs';
-import { ic } from './icons.mjs';
+import { BRANDS, SHIPPERS, SHIP_KINDS, shipperReport, groupLabel, timeLabel, thaiDate, fmtInt, fmtPct } from './core.mjs';
+import { ic, brandIc } from './icons.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -45,9 +45,10 @@ function execCard(r) {
     ${BRAND_KEYS.map(k => `<td class="num ${k}">${cell(k, p[k])}</td>`).join('')}<td class="num sum">${fmtInt(p.total)}</td><td class="num pct">${share(p.total, r.total)}</td><td class="num back">${r.returns.total == null ? '—' : fmtInt(back.get(p.name) || 0)}</td></tr>`).join('');
   return `<div class="tablehead"><div class="withic"><span class="hic red">${ic('target')}</span><h2>สรุปสำหรับผู้บริหาร</h2><p class="sub">คงค้าง ณ ปลายทาง ${fmtInt(r.total)} ชิ้น · ${fmtInt(r.offices.length)} ที่ทำการ${r.returns.total == null ? '' : ` · ต้องส่งคืนอีก ${fmtInt(r.returns.total)} ชิ้น (แยกจากยอดคงค้าง)`}</p></div></div>
     ${r.missing.length ? `<p class="shmiss">ข้อมูลยังไม่ครบ ยอดนี้ยังไม่รวม ${esc(r.missing.join(', '))}</p>` : ''}
+    ${r.repeated.map(x => `<p class="shmiss dup">${ic('alert')}${esc(groupLabel(x.b))} เหมือนกับ ${esc(groupLabel(x.a))} ทุกที่ทำการ (${fmtInt(x.qty)} ชิ้น) — น่าจะบันทึกไฟล์เดียวกันสองช่อง ยอดอาจถูกนับซ้ำ กรุณาตรวจสอบและอัปโหลดไฟล์ที่ถูกต้อง</p>`).join('')}
     <div class="shfacts">${facts}</div>
     <h3 class="shrankhead">อันดับ ปจ. ตามจำนวนชิ้นงานคงค้าง<span><i class="shopee"></i>Shopee<i class="tiktok"></i>TikTok</span></h3>
-    <div class="shscroll"><table class="table shrank"><thead><tr><th class="num">อันดับ</th><th>สังกัด</th><th class="shstack"></th>${BRAND_KEYS.map(k => `<th class="num">${BRANDS[k].label}</th>`).join('')}<th class="num">รวม (ชิ้น)</th><th class="num pct">สัดส่วน</th><th class="num">ส่งคืน</th></tr></thead><tbody>${rows}</tbody>
+    <div class="shscroll"><table class="table shrank"><thead><tr><th class="num">อันดับ</th><th>สังกัด</th><th class="shstack"></th>${BRAND_KEYS.map(k => `<th class="num"><span class="thb">${brandIc(k)}${BRANDS[k].label}</span></th>`).join('')}<th class="num">รวม (ชิ้น)</th><th class="num pct">สัดส่วน</th><th class="num">ส่งคืน</th></tr></thead><tbody>${rows}</tbody>
     <tfoot><tr><td></td><th scope="row">รวมทั้งเขต</th><td class="shstack"></td>${BRAND_KEYS.map(k => `<td class="num">${cell(k, r.brands[k].qty)}</td>`).join('')}<td class="num sum">${fmtInt(r.total)}</td><td class="num pct">${r.total ? fmtPct(100) : '—'}</td><td class="num back">${r.returns.total == null ? '—' : fmtInt(r.returns.total)}</td></tr></tfoot></table></div>`;
 }
 
@@ -59,7 +60,7 @@ function drawProvinces() {
 }
 function drawReturns(b) {
   $('shipReturnSub').textContent = b.total == null ? thaiDate(view.date)
-    : `รวม ${fmtInt(b.total)} ชิ้น · ${fmtInt(b.offices.length)} ที่ทำการ · ${BRAND_KEYS.map(k => `${BRANDS[k].label} ${b.brands[k].qty == null ? 'ยังไม่มีไฟล์' : fmtInt(b.brands[k].qty) + ' ชิ้น'}`).join(' · ')}`;
+    : `รวม ${fmtInt(b.total)} ชิ้น · ${fmtInt(b.offices.length)} ที่ทำการ · ${BRAND_KEYS.map(k => `${BRANDS[k].label} ${b.brands[k].qty == null ? 'ยังไม่มีไฟล์' : fmtInt(b.brands[k].qty) + ' ชิ้น'}`).join(' · ')}${b.missing.length ? ` · ยังขาด ${b.missing.join(', ').replaceAll(' (ต้องส่งคืน)', '')}` : ''}`;
   $('shipReturnBody').innerHTML = b.offices.length
     ? `<ul class="shretlist">${b.offices.map(o => `<li title="${esc(o.code)} · Shopee ${fmtInt(o.shopee)} · TikTok ${fmtInt(o.tiktok)}"><span>${esc(officeName(o))}<small>${esc(o.province)}</small></span><b>${fmtInt(o.total)}</b></li>`).join('')}</ul>`
     : `<div class="empty small">${b.total == null ? 'ยังไม่มีไฟล์ชิ้นงานที่ต้องส่งคืน' : 'ไม่มีชิ้นงานที่ต้องส่งคืน'}</div>`;
@@ -72,31 +73,31 @@ function sourceLine(s) {
 }
 function totalCard(k, r) {
   const b = r.brands[k];
-  return `<article class="shcard ${k}"><h2>${BRANDS[k].label.toUpperCase()}</h2><div class="shbig">${b.qty == null ? '—' : fmtInt(b.qty)}<small>ชิ้น</small></div><ul>${b.sources.map(sourceLine).join('')}</ul></article>`;
+  return `<article class="shcard ${k}"><h2>${brandIc(k)}${BRANDS[k].label}</h2><div class="shbig">${b.qty == null ? '—' : fmtInt(b.qty)}<small>ชิ้น</small></div><ul>${b.sources.map(sourceLine).join('')}</ul></article>`;
 }
 function sumCard(r) {
   const share = k => (r.total && r.brands[k].qty != null ? `<li><span>${BRANDS[k].label}</span><b>${fmtPct((r.brands[k].qty / r.total) * 100)}</b></li>` : '');
-  const miss = r.missing.length ? `<li class="warn">ข้อมูลไม่ครบ: ขาด ${esc(r.missing.join(', '))}</li>` : '';
-  return `<article class="shcard total"><h2>รวมทั้งหมด</h2><div class="shbig">${r.total == null ? '—' : fmtInt(r.total)}<small>ชิ้น</small></div><ul>${BRAND_KEYS.map(share).join('')}${miss}</ul></article>`;
+  const miss = r.missing.length ? `<li class="warn" title="${esc(r.missing.join(', '))}">ข้อมูลไม่ครบ · ขาด ${r.missing.length} ไฟล์</li>` : '';
+  return `<article class="shcard total"><h2><i class="bic sum">${ic('layers')}</i>รวมทั้งหมด</h2><div class="shbig">${r.total == null ? '—' : fmtInt(r.total)}<small>ชิ้น</small></div><ul>${BRAND_KEYS.map(share).join('')}${miss}</ul></article>`;
 }
 function returnCard(b) {
-  return `<article class="shcard ret"><h2>ต้องส่งคืน</h2><div class="shbig">${b.total == null ? '—' : fmtInt(b.total)}<small>ชิ้น</small></div><ul>${b.total == null ? '<li><span>ยังไม่มีไฟล์</span></li>' : BRAND_KEYS.map(k => `<li><span>${BRANDS[k].label}</span>${b.brands[k].qty == null ? '<b class="miss">ยังไม่มีไฟล์</b>' : `<b>${fmtInt(b.brands[k].qty)} ชิ้น</b>`}</li>`).join('') + (b.missing.length && b.missing.length < SHIPPERS.length ? `<li class="warn">ขาด ${esc(b.missing.join(', '))}</li>` : '')}</ul></article>`;
+  return `<article class="shcard ret"><h2><i class="bic back">${ic('ret')}</i>ต้องส่งคืน</h2><div class="shbig">${b.total == null ? '—' : fmtInt(b.total)}<small>ชิ้น</small></div><ul>${b.total == null ? '<li><span>ยังไม่มีไฟล์</span></li>' : BRAND_KEYS.map(k => `<li><span>${BRANDS[k].label}</span>${b.brands[k].qty == null ? '<b class="miss">ยังไม่มีไฟล์</b>' : `<b>${fmtInt(b.brands[k].qty)} ชิ้น</b>`}</li>`).join('') + (b.missing.length && b.missing.length < SHIPPERS.length ? `<li class="warn" title="${esc(b.missing.join(', '))}">ข้อมูลไม่ครบ · ขาด ${b.missing.length} ไฟล์</li>` : '')}</ul></article>`;
 }
 
 function topCard(k, r) {
   const b = r.brands[k], top = b.offices.filter(o => o.qty > 0).slice(0, 10), max = top[0]?.qty || 1;
   const sum = top.reduce((s, o) => s + o.qty, 0);
   const rows = top.map((o, i) => `<tr><td class="num"><span class="rank">${i + 1}</span></td><td class="shname"><b>${esc(officeName(o))}</b><small>${esc(o.code)} · ${esc(o.province)}</small></td><td class="shbar"><i style="width:${(o.qty / max) * 100}%"></i></td><td class="num shqty">${fmtInt(o.qty)}</td></tr>`).join('');
-  return `<article class="card shtop ${k}"><header><h2>${BRANDS[k].label} Top 10 ที่ทำการคงค้าง</h2><span>${top.length ? `รวม ${fmtInt(sum)} จาก ${fmtInt(b.qty)} ชิ้น` : ''}</span></header>
+  return `<article class="card shtop ${k}"><header><h2>${brandIc(k)}${BRANDS[k].label} Top 10 ที่ทำการคงค้าง</h2><span>${top.length ? `รวม ${fmtInt(sum)} จาก ${fmtInt(b.qty)} ชิ้น` : ''}</span></header>
     ${top.length ? `<table class="table"><thead><tr><th class="num">อันดับ</th><th>ที่ทำการ</th><th class="shbar"></th><th class="num">จำนวน (ชิ้น)</th></tr></thead><tbody>${rows}</tbody></table>`
       : `<div class="empty small">${b.qty == null ? `ยังไม่มีไฟล์ ${BRANDS[k].label} ในวันที่ ${thaiDate(view.date)}` : 'ไม่มีงานคงค้าง'}</div>`}</article>`;
 }
 
 function provinceCard(p, r) {
   const col = k => {
-    if (r.brands[k].qty == null) return `<div class="shcol ${k}"><h4>${BRANDS[k].label}<b>—</b></h4><p>ยังไม่มีไฟล์</p></div>`; // no file is not zero
+    if (r.brands[k].qty == null) return `<div class="shcol ${k}"><h4>${brandIc(k)}${BRANDS[k].label}<b>—</b></h4><p>ยังไม่มีไฟล์</p></div>`; // no file is not zero
     const list = [...p.offices, ...p.idle].filter(o => view.all || o[k] > 0).sort((a, b) => b[k] - a[k] || a.code.localeCompare(b.code));
-    return `<div class="shcol ${k}"><h4>${BRANDS[k].label}<b>${fmtInt(p[k])}</b></h4>${list.length ? `<ul>${list.map(o => `<li${o[k] ? '' : ' class="zero"'} title="${esc(o.code)} ${esc(o.name)}"><span>${esc(officeName(o))}</span><b>${fmtInt(o[k])}</b></li>`).join('')}</ul>` : '<p>ไม่มีงานคงค้าง</p>'}</div>`;
+    return `<div class="shcol ${k}"><h4>${brandIc(k)}${BRANDS[k].label}<b>${fmtInt(p[k])}</b></h4>${list.length ? `<ul>${list.map(o => `<li${o[k] ? '' : ' class="zero"'} title="${esc(o.code)} ${esc(o.name)}"><span>${esc(officeName(o))}</span><b>${fmtInt(o[k])}</b></li>`).join('')}</ul>` : '<p>ไม่มีงานคงค้าง</p>'}</div>`;
   };
   return `<article class="shprov"><h3>${esc(p.name)}<span>รวม <b>${fmtInt(p.total)}</b> ชิ้น</span><small>มีงานคงค้าง ${fmtInt(p.offices.length)} แห่ง${p.listed ? ` · ในสังกัด ${fmtInt(p.listed)} แห่ง` : ''}</small></h3><div class="shcols">${BRAND_KEYS.map(col).join('')}</div></article>`;
 }
@@ -110,7 +111,7 @@ export function renderSlots(queued, saved) {
     const state = q ? `<em class="on">${ic('check')}${esc(q.fileName)}</em>`
       : old ? `<em class="on">${ic('check')}มีข้อมูลแล้ว ${timeLabel(old.dataAt, old.reportDate)} น. · ${fmtInt(old.totalQty)} ชิ้น</em>`
         : '<em>คลิกหรือลากไฟล์มาวาง</em>';
-    return `<button type="button" class="shslot ${s.brand}" data-slot="${group}"><span class="shno">${i + 1}</span><span class="shtxt"><b>${s.code} - ${esc(s.name)}</b><small>รายงานในชื่อ ${BRANDS[s.brand].label}</small>${state}</span></button>`;
+    return `<button type="button" class="shslot ${s.brand}" data-slot="${group}"><span class="shno">${i + 1}</span><span class="shtxt"><b>${s.code} - ${esc(s.name)}</b><small>รายงานในชื่อ ${BRANDS[s.brand].label}</small>${state}</span>${brandIc(s.brand)}</button>`;
   };
   $('upSlots').innerHTML = SHIP_KINDS.map((k, n) => `<div class="shkind${k.prefix ? ' ret' : ''}"><div class="shslothead"><b>Shopee / TikTok · หมวด ${n + 1}. ${k.label}</b><span class="sub">วันละ 3 ไฟล์ เลือกให้ตรงรหัสลูกค้า</span></div><div class="shslots">${SHIPPERS.map((s, i) => slot(s, i, k.prefix)).join('')}</div></div>`).join('');
 }

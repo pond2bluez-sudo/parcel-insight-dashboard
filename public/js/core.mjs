@@ -447,7 +447,20 @@ export function shipperReport(uploads, at = '') {
     const idle = listed.filter(o => !busy.has(o.code)).map(o => ({ ...o, province: name, shopee: 0, tiktok: 0, total: 0 }));
     return { name, offices: own, idle, listed: listed.length, shopee: sum('shopee'), tiktok: sum('tiktok'), total: sum('total') };
   }).filter(p => p.offices.length || p.listed);
-  return { ...main, provinces, returns };
+  return { ...main, provinces, returns, repeated: repeatedSets([...sourcesOf(main), ...sourcesOf(returns)]) };
+}
+const sourcesOf = part => Object.values(part.brands).flatMap(b => b.sources).filter(s => s.upload);
+/** Pairs of sets with the same pieces at every office: almost always one file saved under two codes, which counts it twice. */
+function repeatedSets(sources) {
+  const print = u => JSON.stringify((u.offices || []).map(o => [o.code, o.qty]).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
+  const seen = new Map(), out = [];
+  for (const { upload } of sources) {
+    if ((upload.offices || []).length < 3) continue; // one or two offices can match by chance
+    const k = print(upload), first = seen.get(k);
+    if (first) out.push({ a: first.group, b: upload.group, qty: upload.totalQty });
+    else seen.set(k, upload);
+  }
+  return out;
 }
 function shipperPart(list, prefix) {
   const sources = SHIPPERS.map(s => {
