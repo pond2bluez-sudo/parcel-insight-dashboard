@@ -2,6 +2,7 @@
 // The section is copied into an off-screen frame with the page's own CSS and fonts, then drawn through an
 // SVG image. Everything happens in the browser: no report data is sent anywhere.
 const $ = id => document.getElementById(id);
+const SHEET = { movement: 1080 }; // menus drawn at one fixed width, so that the text in the image is equally large from any screen
 const SKIP = '.topactions, .toolbar, .uploadbox, .tools, .topgroups, .pager, .hidden, script';
 
 let assets; // css + fonts, loaded once
@@ -48,15 +49,15 @@ export function parts() {
 const leaves = p => (p.cards.length ? p.cards : [p]);
 
 /** Copies the ticked parts of the page on screen. Runs in one go, so another menu can be shown just for the copy. Null when nothing is ticked. */
-function copyPage({ head, skip = new Set(), every = false, allRows = () => {} }) {
+function copyPage({ head, skip = new Set(), every = false, allRows = () => {}, sheet = 0 }) {
   if (every) allRows(true); // all offices, not just this page of the table; drawn again, so the parts are read after it
   try {
     const src = main(), all = parts(), on = all.flatMap(leaves).filter(x => !skip.has(x.key)), body = on.filter(x => x.key !== 'head');
     if (!on.length) return null;
     const lone = body.length === 1 && all.some(p => p.cards.includes(body[0])) ? body[0].el : null; // one card out of a grid keeps about its own width
-    const vw = window.innerWidth, w = lone ? Math.min(src.clientWidth, Math.max(460, lone.offsetWidth + 48)) : src.clientWidth; // same breakpoints and widths as on screen
+    const vw = sheet ? 1280 : window.innerWidth, w = sheet ? (lone ? Math.min(sheet, 640) : sheet) : lone ? Math.min(src.clientWidth, Math.max(460, lone.offsetWidth + 48)) : src.clientWidth; // same breakpoints and widths as on screen
     const page = src.cloneNode(false);
-    page.classList.add('capture');
+    page.classList.add('capture'); page.classList.toggle('sheet', !!sheet); page.classList.toggle('solo', body.length === 1);
     const bar = document.createElement('div');
     bar.className = 'printhead'; bar.innerHTML = head;
     page.append(bar);
@@ -76,7 +77,8 @@ function copyPage({ head, skip = new Set(), every = false, allRows = () => {} })
       if (p.cards.length && copy.children.length === el.children.length && !(lone && kept[0].el === lone)) {
         const gone = p.cards.filter(x => skip.has(x.key)).map(x => copy.children[[...el.children].indexOf(x.el)]);
         gone.forEach(x => x.remove());
-        if (gone.length) { // the cards left share the width
+        if (gone.length && sheet) copy.style.gridTemplateColumns = `repeat(${kept.length}, minmax(0, 1fr))`;
+        else if (gone.length) { // the cards left share the width
           const half = kept.filter(x => x.el.offsetWidth < el.clientWidth * 0.9).length, cols = getComputedStyle(el).gridTemplateColumns.split(' ').length;
           if (half < cols) copy.style.gridTemplateColumns = `repeat(${Math.max(1, half)}, minmax(0, 1fr))`;
         }
@@ -87,12 +89,12 @@ function copyPage({ head, skip = new Set(), every = false, allRows = () => {} })
       if (paged) { const note = document.createElement('p'); note.className = 'capnote'; note.textContent = paged; copy.append(note); }
       page.append(copy);
     }
-    return { page, w, vw };
+    return { page, w, vw, sheet };
   } finally { if (every) allRows(false); }
 }
 
 /** Lays the copy out in an off-screen frame and turns it into an image. */
-async function draw({ page, w, vw }, css) {
+async function draw({ page, w, vw, sheet }, css) {
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = `position:fixed;left:-${vw + 100}px;top:0;width:${vw}px;height:800px;border:0;visibility:hidden`;
@@ -101,6 +103,7 @@ async function draw({ page, w, vw }, css) {
     await new Promise(ok => { frame.onload = ok; document.body.append(frame); });
     const doc = frame.contentDocument, html = doc.documentElement, style = doc.createElement('style');
     for (const k of ['theme', 'fs']) html.dataset[k] = document.documentElement.dataset[k] || '';
+    if (sheet) html.dataset.fs = ''; // the sheet has its own text sizes
     style.textContent = css + `\nbody { width: ${w}px; }`;
     doc.body.append(style, doc.importNode(page, true));
     void doc.body.offsetHeight; // lay out once so the fonts in use start loading
@@ -116,16 +119,16 @@ async function draw({ page, w, vw }, css) {
 
 /** One PNG from one or more drawn pages, placed one below the other. */
 async function toPng(parts) {
-  const w = Math.max(...parts.map(p => p.w)), h = parts.reduce((s, p) => s + p.h, 0);
-  const area = matchMedia('(pointer: coarse)').matches ? 16e6 : 64e6; // canvas limits
-  const scale = Math.min(2, 16000 / h, Math.sqrt(area / (w * h)));
+  const w = Math.max(...parts.map(p => p.w)), wide = p => w / p.w, h = parts.reduce((s, p) => s + p.h * wide(p), 0); // every page fills the width
+  const small = matchMedia('(pointer: coarse)').matches; // phones and tablets allow a smaller canvas
+  const scale = Math.min(3, (small ? 16000 : 32000) / h, Math.sqrt((small ? 16e6 : 100e6) / (w * h)));
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
   const g = canvas.getContext('2d');
   g.fillStyle = parts[0].bg;
   g.fillRect(0, 0, canvas.width, canvas.height);
   let y = 0;
-  for (const p of parts) { g.drawImage(p.img, 0, y * scale, p.vw * scale, p.h * scale); y += p.h; }
+  for (const p of parts) { const k = scale * wide(p); g.drawImage(p.img, 0, y * scale, p.vw * k, p.h * k); y += p.h * wide(p); }
   const blob = await new Promise(ok => canvas.toBlob(ok, 'image/png'));
   if (!blob) throw new Error('สร้างไฟล์ภาพไม่สำเร็จ');
   return { blob, width: canvas.width, height: canvas.height, scale };
@@ -152,7 +155,7 @@ export function initCapture({ menus, current, showMenu, info, toast, allRows }) 
   async function drawMenu(key, css) {
     const on = onOf(key), every = everyRow.has(key) && on.includes('officeCard'), id = JSON.stringify([key, on, every]);
     if (drawn.has(id)) return drawn.get(id);
-    const { copy, file } = showMenu(key, () => { const i = info(); return { copy: copyPage({ head: i.head, skip: skipOf(key), every, allRows }), file: i.file }; });
+    const { copy, file } = showMenu(key, () => { const i = info(); return { copy: copyPage({ head: i.head, skip: skipOf(key), every, allRows, sheet: SHEET[key] }), file: i.file }; });
     const r = { ...await draw(copy, css), file: file + (on.length < ticks(key).length ? '_selected' : '') + '.png', label: menus[key] };
     drawn.set(id, r);
     return r;

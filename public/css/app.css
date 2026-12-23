@@ -892,7 +892,6 @@ html:is([data-fs="xl"], [data-fs="xxl"]) .shcards { grid-template-columns: repea
 .shrank tbody th small { display: inline-block; margin-left: 10px; font-size: calc(12px * var(--fs) * var(--z, 1)); }
 .shrank .rank { min-width: calc(20px * var(--fs) * var(--z, 1)); height: calc(20px * var(--fs) * var(--z, 1)); border-radius: 6px; font-size: calc(11.5px * var(--fs) * var(--z, 1)); }
 .shrank .shstack div { height: calc(10px * var(--fs) * var(--z, 1)); }
-.shprovs { grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(310px * var(--fs) * var(--z, 1))), 1fr)); }
 .shprov h3 { font-size: calc(17px * var(--fs) * var(--z, 1)); } .shprov h3 span { font-size: calc(13.5px * var(--fs) * var(--z, 1)); } .shprov h3 b { font-size: calc(18px * var(--fs) * var(--z, 1)); } .shprov h3 small { font-size: calc(12.5px * var(--fs) * var(--z, 1)); }
 .shcol h4 { font-size: calc(14px * var(--fs) * var(--z, 1)); } .shcol p { font-size: calc(13.5px * var(--fs) * var(--z, 1)); }
 .shcol li { font-size: calc(15.5px * var(--fs) * var(--z, 1)); padding: 3px 10px; }
@@ -906,3 +905,17 @@ html:is([data-fs="xl"], [data-fs="xxl"]) .shcards { grid-template-columns: repea
 @container (max-width: 27em) { .shrank .thb .bic { display: none; } .shrank :is(td, th) { padding-left: 4px; padding-right: 4px; } .shrank tr > :nth-child(2) { padding-left: 12px; } .shrank tr > :last-child { padding-right: 10px; } }
 @media (max-width: 720px) { .shcol li { padding: 3px 8px; } }
 @media print { #shipExec, #shipProv, #shipReturn { --z: 1 !important; } .shprovs { grid-template-columns: repeat(3, minmax(0, 1fr)); } .shretlist { columns: 3; } }
+
+/* ---------- ปณ. by ปจ.: each card is as tall as its own list; 50 → 58 runs down one column, then the next ---------- */
+.shprovs { display: block; columns: 3 calc(330px * var(--fs) * var(--z, 1)); column-gap: 14px; }
+.shprov { display: block; break-inside: avoid; margin: 0 0 14px; } .shprovs > .empty { column-span: all; }
+@media print { .shprovs { display: block; columns: 3; } }
+
+/* ---------- saved image of the Shopee / TikTok page: always laid out as one report sheet of the same width ---------- */
+.capture.sheet .shcards { grid-template-columns: repeat(4, minmax(0, 1fr)); } .capture.sheet .shtops { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.capture.sheet .shprovs { columns: 3 calc(300px * var(--z, 1)); /* larger text: two columns, so no total is cut off */ column-gap: 12px; padding: 2px 14px 4px; } .capture.sheet.solo .shprovs { columns: 2; } .capture.sheet .shprov { margin-bottom: 12px; } .capture.sheet .shretlist { columns: 3; }
+.capture.sheet .shcol h4 { font-size: calc(16px * var(--z, 1)); } .capture.sheet .shcol ul { padding: 4px 0 6px; } .capture.sheet .shcol li { padding: 0 10px; font-size: calc(17.5px * var(--z, 1)); line-height: 1.42; } .capture.sheet .shcol li span { line-height: 1.42; }
+.capture.sheet .shprov h3 { font-size: calc(20px * var(--z, 1)); } .capture.sheet .shprov h3 b { font-size: calc(21px * var(--z, 1)); } .capture.sheet .shprov h3 span { font-size: calc(15px * var(--z, 1)); } .capture.sheet .shprov h3 small { font-size: calc(14px * var(--z, 1)); }
+.capture.sheet .shretlist li { font-size: calc(18px * var(--z, 1)); } .capture.sheet .shretlist small { font-size: calc(14.5px * var(--z, 1)); }
+.capture.sheet .shtop .shname b { display: inline; font-size: 17.5px; } .capture.sheet .shtop .shname small { display: inline; margin-left: 8px; font-size: 13.5px; } .capture.sheet .shtop .shqty { font-size: 20px; }
+.capture.sheet .shtop :is(td, th) { padding: 5px 10px; } .capture.sheet .shtop .shbar { width: 20%; }
