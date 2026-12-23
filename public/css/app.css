@@ -816,7 +816,7 @@ html:is([data-fs="xl"], [data-fs="xxl"]) .shcards { grid-template-columns: repea
 .shcard .bic { --b: 38px; }
 .shbig { margin-top: 4px; font-size: calc(clamp(28px, 17cqi, 42px) * var(--fs)); } .shbig small { font-size: calc(clamp(14px, 7cqi, 18px) * var(--fs)); margin-left: 6px; }
 .shcard ul { margin-top: 6px; padding-top: 8px; }
-.shmiss.dup { background: var(--up); color: #fff; } .shmiss.dup .ic { width: 17px; height: 17px; margin-right: 8px; vertical-align: -3px; }
+.shmiss.dup { background: #b91c1c; color: #fff; } .shmiss.dup .ic { width: 17px; height: 17px; margin-right: 8px; vertical-align: -3px; }
 .shfact { padding: 10px 14px; gap: 0; } .shfact b { font-size: calc(17px * var(--fs)); } .shfact strong { font-size: calc(23px * var(--fs)); }
 @media (max-width: 720px) {
   .shcards { gap: 10px; } .shcard { padding: 10px 12px; } .shcard .bic { --b: 30px; } .shcard h2 { font-size: calc(15px * var(--fs)); gap: 8px; } .shcard ul { font-size: calc(12px * var(--fs)); }
