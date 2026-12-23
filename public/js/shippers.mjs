@@ -1,6 +1,7 @@
 // Shopee / TikTok page: totals, Top 10 per brand, and destination offices grouped by province office (ปจ.).
 import { BRANDS, SHIPPERS, SHIP_KINDS, shipperReport, groupLabel, timeLabel, thaiDate, fmtInt, fmtPct } from './core.mjs';
 import { ic, brandIc } from './icons.mjs';
+import { partSizeCtl, initPartSizes } from './theme.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -47,8 +48,8 @@ function execCard(r) {
     ${r.missing.length ? `<p class="shmiss">ข้อมูลยังไม่ครบ ยอดนี้ยังไม่รวม ${esc(r.missing.join(', '))}</p>` : ''}
     ${r.repeated.map(x => `<p class="shmiss dup">${ic('alert')}${esc(groupLabel(x.b))} เหมือนกับ ${esc(groupLabel(x.a))} ทุกที่ทำการ (${fmtInt(x.qty)} ชิ้น) — น่าจะบันทึกไฟล์เดียวกันสองช่อง ยอดอาจถูกนับซ้ำ กรุณาตรวจสอบและอัปโหลดไฟล์ที่ถูกต้อง</p>`).join('')}
     <div class="shfacts">${facts}</div>
-    <h3 class="shrankhead">อันดับ ปจ. ตามจำนวนชิ้นงานคงค้าง<span><i class="shopee"></i>Shopee<i class="tiktok"></i>TikTok</span></h3>
-    <div class="shscroll"><table class="table shrank"><thead><tr><th class="num">อันดับ</th><th>สังกัด</th><th class="shstack"></th>${BRAND_KEYS.map(k => `<th class="num"><span class="thb">${brandIc(k)}${BRANDS[k].label}</span></th>`).join('')}<th class="num">รวม (ชิ้น)</th><th class="num pct">สัดส่วน</th><th class="num">ส่งคืน</th></tr></thead><tbody>${rows}</tbody>
+    <div class="shrankhead"><h3>อันดับ ปจ. ตามจำนวนชิ้นงานคงค้าง</h3><span><i class="shopee"></i>Shopee<i class="tiktok"></i>TikTok</span><div class="tools">${partSizeCtl('shipExec')}</div></div>
+    <div class="shscroll"><table class="table shrank"><thead><tr><th class="num">อันดับ</th><th>สังกัด</th><th class="shstack"></th>${BRAND_KEYS.map(k => `<th class="num"><span class="thb">${brandIc(k)}${BRANDS[k].label}</span></th>`).join('')}<th class="num sum">รวม (ชิ้น)</th><th class="num pct">สัดส่วน</th><th class="num">ส่งคืน</th></tr></thead><tbody>${rows}</tbody>
     <tfoot><tr><td></td><th scope="row">รวมทั้งเขต</th><td class="shstack"></td>${BRAND_KEYS.map(k => `<td class="num">${cell(k, r.brands[k].qty)}</td>`).join('')}<td class="num sum">${fmtInt(r.total)}</td><td class="num pct">${r.total ? fmtPct(100) : '—'}</td><td class="num back">${r.returns.total == null ? '—' : fmtInt(r.returns.total)}</td></tr></tfoot></table></div>`;
 }
 
@@ -117,6 +118,9 @@ export function renderSlots(queued, saved) {
 }
 
 export function initShippers({ csvDownload, addFiles }) {
+  $('shipProvSize').innerHTML = partSizeCtl('shipProv');
+  $('shipReturnSize').innerHTML = partSizeCtl('shipReturn');
+  initPartSizes({ shipExec: 'อันดับ ปจ.', shipProv: 'รายชื่อ ปณ. ปลายทาง', shipReturn: 'ชิ้นงานต้องส่งคืน' });
   $('shipCsv').onclick = () => {
     const r = view.report;
     if (!r) return;

@@ -45,6 +45,40 @@ export function initFontSize({ minus, plus, label }, onChange) {
   minus.onclick = () => step(-1); plus.onclick = () => step(1);
   paint();
 }
+// Text size of one part of the page. CSS reads --z on the section, on top of the site-wide size.
+const PART_KEY = 'qms-partfs', PART_STEPS = [.85, 1, 1.15, 1.3, 1.5];
+let partNames = {}, partSizes = {};
+const partStep = id => { const i = PART_STEPS.indexOf(partSizes[id]); return i < 0 ? 1 : i; };
+const partText = id => Math.round(PART_STEPS[partStep(id)] * 100) + '%';
+/** The − / + control for a section. Can be drawn again at any time: it shows the size in use. */
+export function partSizeCtl(id) {
+  const i = partStep(id), btn = (d, sign, word, off) => `<button type="button" data-partstep="${d}" title="${word}เฉพาะส่วนนี้" aria-label="${word}เฉพาะส่วนนี้"${off ? ' disabled' : ''}>${sign}</button>`;
+  return `<div class="fsctl partfs" data-part="${id}" role="group" aria-label="ขนาดตัวอักษร ${partNames[id] || 'เฉพาะส่วนนี้'}">${btn(-1, 'ก−', 'ลดขนาดตัวอักษร', i === 0)}<span aria-live="polite">${partText(id)}</span>${btn(1, 'ก+', 'เพิ่มขนาดตัวอักษร', i === PART_STEPS.length - 1)}</div>`;
+}
+export function initPartSizes(names) {
+  partNames = names;
+  try { partSizes = JSON.parse(localStorage.getItem(PART_KEY)) || {}; } catch { partSizes = {}; }
+  const paint = id => {
+    document.getElementById(id).style.setProperty('--z', PART_STEPS[partStep(id)]);
+    const box = document.querySelector(`.partfs[data-part="${id}"]`);
+    if (!box) return;
+    const [minus, plus] = box.querySelectorAll('button');
+    box.setAttribute('aria-label', 'ขนาดตัวอักษร ' + names[id]);
+    box.querySelector('span').textContent = partText(id);
+    minus.disabled = partStep(id) === 0; plus.disabled = partStep(id) === PART_STEPS.length - 1;
+  };
+  Object.keys(names).forEach(paint);
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-partstep]');
+    if (!b) return;
+    const id = b.closest('[data-part]').dataset.part, next = PART_STEPS[partStep(id) + Number(b.dataset.partstep)];
+    if (!next) return;
+    partSizes = { ...partSizes, [id]: next };
+    try { localStorage.setItem(PART_KEY, JSON.stringify(partSizes)); } catch { /* still applies for this visit */ }
+    paint(id);
+  });
+}
+
 // Reports print in the light palette at the standard size, whatever is on screen.
 export function initPrint(redraw) {
   let back = null;
