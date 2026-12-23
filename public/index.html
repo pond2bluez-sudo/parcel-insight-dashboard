@@ -244,10 +244,12 @@
     <h2 id="capTitle">บันทึกหน้าจอเป็นรูปภาพ</h2>
     <div class="capopts">
       <fieldset class="field capfield"><legend>เมนูที่ต้องการ (เลือกได้หลายเมนู)</legend><div class="capmenus"><div id="capMenus"></div><button class="btn ghost small" type="button" id="capAll">เลือกทุกเมนู</button></div></fieldset>
-      <div class="field" id="capScopeField"><label for="capScope">ส่วนที่ต้องการ</label><select id="capScope"></select></div>
       <div class="field hidden" id="capJoinField"><label id="capJoinLabel">รูปแบบไฟล์</label><div class="segmented" id="capJoin" role="group" aria-labelledby="capJoinLabel"><button type="button" data-join="" class="active" aria-pressed="true">แยกภาพละเมนู</button><button type="button" data-join="1" aria-pressed="false">รวมเป็นภาพเดียว</button></div></div>
     </div>
-    <div class="cappreview" id="capPreview" aria-live="polite"></div>
+    <div class="capbody">
+      <div class="capside"><b class="caphint">ส่วนที่ต้องการในภาพ <small>ติ๊กออกเพื่อไม่ให้แสดง</small></b><div id="capParts"></div></div>
+      <div class="cappreview" id="capPreview" aria-live="polite"></div>
+    </div>
     <p class="sub" id="capInfo"></p>
     <div class="modalactions"><button class="btn ghost" type="button" id="capClose">ปิด</button><button class="btn ghost" type="button" id="capCopy"><i data-ic="copy"></i>คัดลอกภาพ</button><button class="btn primary" type="button" id="capSave"><i data-ic="download"></i><span id="capSaveText">ดาวน์โหลด PNG</span></button></div>
   </div>
