@@ -33,7 +33,7 @@ const main = () => document.querySelector('.main');
 export function sections() {
   const title = el => [...el.querySelectorAll('h2')].map(h => h.firstChild?.textContent.trim()).find(Boolean)
     || el.querySelector('.bdtag')?.textContent.trim() || 'ส่วนรายงาน';
-  const fixed = { shipTotals: 'ยอดรวม Shopee / TikTok', shipTop: 'Top 10 Shopee และ TikTok', kpis: 'ตัวชี้วัดหลัก (KPI)', execCard: 'สรุปสำหรับผู้บริหาร', breakdown: 'สรุปตามช่วงวันคงค้าง (การ์ด กราฟ และตาราง)', trendGrid: 'แนวโน้มระหว่างวัน (กราฟทั้งแถว)' };
+  const fixed = { shipTotals: 'ยอดรวม Shopee / TikTok', shipExec: 'สรุปสำหรับผู้บริหาร (อันดับ ปจ.)', shipTop: 'Top 10 Shopee และ TikTok', kpis: 'ตัวชี้วัดหลัก (KPI)', execCard: 'สรุปสำหรับผู้บริหาร', breakdown: 'สรุปตามช่วงวันคงค้าง (การ์ด กราฟ และตาราง)', trendGrid: 'แนวโน้มระหว่างวัน (กราฟทั้งแถว)' };
   return [...main().children].filter(el => el.offsetParent && el.matches('section:not(.toolbar):not(.uploadbox)') && !el.querySelector('#setTable')).flatMap(el => {
     const cards = el.matches('.bdgrid, .grid2') ? [...el.children].filter(c => c.offsetParent) : [];
     return [{ el, name: fixed[el.id] || title(el) }, ...(cards.length > 1 ? cards.map(c => ({ el: c, name: '   เฉพาะ: ' + title(c), card: true })) : [])];

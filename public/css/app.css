@@ -779,3 +779,21 @@ h2 .lock { margin-left: 6px; vertical-align: middle; }
 .shslothead b { font-size: calc(14px * var(--fs)); }
 #shipProv .tools { flex-wrap: wrap; }
 @media print { .shcards { grid-template-columns: repeat(4, 1fr); } .shretlist { columns: 4; } }
+
+/* management summary on the Shopee / TikTok page */
+.shexec { border-top: 4px solid var(--shipsum); }
+.shmiss { margin: 0 18px 12px; padding: 8px 12px; border-radius: 8px; background: var(--shret-soft); color: var(--shret-ink); font-size: calc(13px * var(--fs)); font-weight: 700; }
+.shfacts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(230px * var(--fs))), 1fr)); gap: 12px; padding: 0 18px 16px; }
+.shfact { min-width: 0; padding: 14px 16px; border: 1px solid var(--line); border-left: 5px solid var(--shipsum); border-radius: 12px; background: var(--thead); display: grid; gap: 2px; overflow-wrap: anywhere; }
+.shfact span { font-size: calc(13px * var(--fs)); font-weight: 600; color: var(--ink-2); } .shfact b { font-size: calc(19px * var(--fs)); font-weight: 800; color: var(--ink); }
+.shfact strong { font-size: calc(28px * var(--fs)); font-weight: 800; line-height: 1.2; color: var(--shopee-ink); font-variant-numeric: tabular-nums; } .shfact small { font-size: calc(12.5px * var(--fs)); color: var(--ink-2); }
+.shrankhead { margin: 0; padding: 0 18px 8px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: calc(16px * var(--fs)); font-weight: 800; color: var(--ink); }
+.shrankhead span { display: flex; align-items: center; gap: 6px; font-size: calc(12.5px * var(--fs)); font-weight: 600; color: var(--ink-2); } .shrankhead i { width: 12px; height: 12px; border-radius: 3px; background: var(--shopee); } .shrankhead i.tiktok { background: var(--tiktok-ink); margin-left: 8px; }
+.shrank tbody th, .shrank tfoot th { text-align: left; font-size: calc(15px * var(--fs)); font-weight: 800; color: var(--ink); white-space: normal; background: none; }
+.shrank th small { display: block; font-size: calc(12px * var(--fs)); font-weight: 500; color: var(--muted); }
+.table .shstack { width: 30%; } .shstack div { display: flex; gap: 2px; height: 14px; min-width: 2px; } .shstack i { min-width: 2px; background: var(--shopee); border-radius: 3px; } .shstack i.tiktok { background: var(--tiktok-ink); }
+.shrank td.num { font-size: calc(15px * var(--fs)); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); } .shrank td.shopee { color: var(--shopee-ink); } .shrank td.sum { font-size: calc(20px * var(--fs)); font-weight: 800; } .shrank td.back { color: var(--shret-ink); }
+.shrank tr.zero td, .shrank tr.zero th { color: var(--muted); } .shrank tfoot td, .shrank tfoot th { border-top: 2px solid var(--line); background: var(--thead); }
+@media (max-width: 720px) { .shrank .shstack, .shrank .pct, .shrank tr > :first-child { display: none; } .shrank tr > :nth-child(2) { padding-left: 14px; } .shrank td, .shrank th { padding: 8px 6px; } .shrank td.sum { font-size: calc(17px * var(--fs)); } }
+@media print { .shstack i, .shrankhead i { print-color-adjust: exact; -webkit-print-color-adjust: exact; } .shexec, .shfact { break-inside: avoid; } }
+.shscroll { overflow-x: auto; }

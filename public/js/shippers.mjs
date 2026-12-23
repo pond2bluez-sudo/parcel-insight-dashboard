@@ -12,17 +12,47 @@ const view = { report: null, date: '', all: false }; // all: list offices withou
 export function renderShippers({ uploads, category, viewAt, date }) {
   const r = category === 'movement' ? shipperReport(uploads, viewAt) : null;
   view.report = r; view.date = date;
-  ['shipTotals', 'shipTop', 'shipProv', 'shipReturn'].forEach(id => $(id).classList.toggle('hidden', !r));
+  ['shipTotals', 'shipExec', 'shipTop', 'shipProv', 'shipReturn'].forEach(id => $(id).classList.toggle('hidden', !r));
   if (!r) return null;
   $('shipTotals').innerHTML = BRAND_KEYS.map(k => totalCard(k, r)).join('') + sumCard(r) + returnCard(r.returns);
+  $('shipExec').classList.toggle('hidden', r.total == null);
+  $('shipExec').innerHTML = r.total == null ? '' : execCard(r);
   $('shipTop').innerHTML = BRAND_KEYS.map(k => topCard(k, r)).join('');
   drawProvinces();
   drawReturns(r.returns);
   return r;
 }
 
+const byBacklog = r => [...r.provinces].sort((a, b) => b.total - a.total); // highest first; ties keep the list order
+const share = (n, total) => (total ? fmtPct((n / total) * 100) : '—');
+
+/** Management summary: three findings and the province offices ranked by backlog. */
+function execCard(r) {
+  const list = byBacklog(r), lead = list[0], top = r.offices[0], ten = r.offices.slice(0, 10).reduce((s, o) => s + o.total, 0);
+  const back = new Map(); // province → pieces to send back
+  for (const o of r.returns.offices) back.set(o.province, (back.get(o.province) || 0) + o.total);
+  const none = k => r.brands[k].qty == null; // no file is not zero
+  const cell = (k, n) => (none(k) ? '—' : fmtInt(n));
+  const fact = (label, name, value, note) => `<div class="shfact"><span>${label}</span><b>${esc(name)}</b><strong>${value}</strong><small>${note}</small></div>`;
+  const facts = r.total ? [
+    fact('ปจ. ที่คงค้างสูงสุด', lead.name, `${fmtInt(lead.total)} ชิ้น`, `${share(lead.total, r.total)} ของทั้งเขต · ${fmtInt(lead.offices.length)} ที่ทำการ`),
+    fact('ที่ทำการที่คงค้างสูงสุด', officeName(top), `${fmtInt(top.total)} ชิ้น`, `${esc(top.province)} · ${BRAND_KEYS.map(k => `${BRANDS[k].label} ${cell(k, top[k])}`).join(' · ')}`),
+    fact('ความกระจุกตัว', `${fmtInt(Math.min(10, r.offices.length))} ที่ทำการแรก`, `${fmtInt(ten)} ชิ้น`, `${share(ten, r.total)} ของทั้งหมด จาก ${fmtInt(r.offices.length)} ที่ทำการ`)
+  ].join('') : '';
+  const max = lead.total || 1;
+  const rows = list.filter(p => p.offices.length || back.get(p.name) || p.listed).map((p, i) => `<tr${p.total ? '' : ' class="zero"'}><td class="num"><span class="rank">${i + 1}</span></td><th scope="row">${esc(p.name)}<small>${p.offices.length ? `สูงสุด: ${esc(officeName(p.offices[0]))} ${fmtInt(p.offices[0].total)} ชิ้น` : 'ไม่มีงานคงค้าง'}</small></th>
+    <td class="shstack"><div style="width:${(p.total / max) * 100}%">${BRAND_KEYS.filter(k => p[k]).map(k => `<i class="${k}" style="flex:${p[k]}" title="${BRANDS[k].label} ${fmtInt(p[k])} ชิ้น"></i>`).join('')}</div></td>
+    ${BRAND_KEYS.map(k => `<td class="num ${k}">${cell(k, p[k])}</td>`).join('')}<td class="num sum">${fmtInt(p.total)}</td><td class="num pct">${share(p.total, r.total)}</td><td class="num back">${r.returns.total == null ? '—' : fmtInt(back.get(p.name) || 0)}</td></tr>`).join('');
+  return `<div class="tablehead"><div class="withic"><span class="hic red">${ic('target')}</span><h2>สรุปสำหรับผู้บริหาร</h2><p class="sub">คงค้าง ณ ปลายทาง ${fmtInt(r.total)} ชิ้น · ${fmtInt(r.offices.length)} ที่ทำการ${r.returns.total == null ? '' : ` · ต้องส่งคืนอีก ${fmtInt(r.returns.total)} ชิ้น (แยกจากยอดคงค้าง)`}</p></div></div>
+    ${r.missing.length ? `<p class="shmiss">ข้อมูลยังไม่ครบ ยอดนี้ยังไม่รวม ${esc(r.missing.join(', '))}</p>` : ''}
+    <div class="shfacts">${facts}</div>
+    <h3 class="shrankhead">อันดับ ปจ. ตามจำนวนชิ้นงานคงค้าง<span><i class="shopee"></i>Shopee<i class="tiktok"></i>TikTok</span></h3>
+    <div class="shscroll"><table class="table shrank"><thead><tr><th class="num">อันดับ</th><th>สังกัด</th><th class="shstack"></th>${BRAND_KEYS.map(k => `<th class="num">${BRANDS[k].label}</th>`).join('')}<th class="num">รวม (ชิ้น)</th><th class="num pct">สัดส่วน</th><th class="num">ส่งคืน</th></tr></thead><tbody>${rows}</tbody>
+    <tfoot><tr><td></td><th scope="row">รวมทั้งเขต</th><td class="shstack"></td>${BRAND_KEYS.map(k => `<td class="num">${cell(k, r.brands[k].qty)}</td>`).join('')}<td class="num sum">${fmtInt(r.total)}</td><td class="num pct">${r.total ? fmtPct(100) : '—'}</td><td class="num back">${r.returns.total == null ? '—' : fmtInt(r.returns.total)}</td></tr></tfoot></table></div>`;
+}
+
 function drawProvinces() {
-  const r = view.report, list = r.provinces.filter(p => view.all || p.offices.length);
+  const r = view.report, list = byBacklog(r).filter(p => view.all || p.offices.length);
   $('shipProvSub').textContent = `${fmtInt(r.offices.length)} ที่ทำการมีงานคงค้าง ใน ${fmtInt(r.provinces.filter(p => p.offices.length).length)} ปจ. · รายชื่อในสังกัดทั้งหมด ${fmtInt(r.provinces.reduce((t, p) => t + p.listed, 0))} แห่ง · ${thaiDate(view.date)}`;
   $('shipProvGrid').innerHTML = list.map(p => provinceCard(p, r)).join('') || `<div class="empty">${r.total == null ? 'ยังไม่มีไฟล์ชิ้นงานคงค้าง ณ ปลายทาง' : 'ไม่มีที่ทำการที่มีงานคงค้าง'}</div>`;
   document.querySelectorAll('#shipAll button').forEach(b => b.classList.toggle('active', !!b.dataset.all === view.all));
