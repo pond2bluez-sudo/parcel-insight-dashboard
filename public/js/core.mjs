@@ -1,7 +1,7 @@
 // Parcel Insight — shared report logic (browser, Worker and tests).
 // All times are Asia/Bangkok wall-clock values (UTC+7, no daylight saving).
 
-import { OFFICE_NAMES, PROVINCE_OFFICES } from './offices.mjs';
+import { COUNTERS, OFFICE_NAMES, PROVINCE_OFFICES, officeCode } from './offices.mjs';
 
 // Shopee / TikTok reports arrive as one Excel file per customer code. The file itself does not carry the code.
 export const BRANDS = { shopee: { label: 'Shopee' }, tiktok: { label: 'TikTok' } };
@@ -17,11 +17,12 @@ export const SHIP_KINDS = [
 ];
 export const isReturnGroup = group => /^R\d+$/.test(group || '');
 // Province office (ปจ.) by the first two digits of the office code; delivery centres (DB, e.g. 57701) follow their province.
+// Service counters (คปณ. 00xxx) follow the office that supervises them.
 const PROVINCES = [['50', 'ปจ.เชียงใหม่'], ['51', 'ปจ.ลำพูน'], ['52', 'ปจ.ลำปาง'], ['53', 'ปจ.อุตรดิตถ์'], ['54', 'ปจ.แพร่'], ['55', 'ปจ.น่าน'], ['56', 'ปจ.พะเยา'], ['57', 'ปจ.เชียงราย'], ['58', 'ปจ.แม่ฮ่องสอน']];
 export const NO_PROVINCE = 'ไม่พบสังกัด';
 export function provinceOf(code) {
   const c = String(code ?? '').trim();
-  return (/^\d{5}$/.test(c) && PROVINCES.find(p => c.startsWith(p[0]))?.[1]) || NO_PROVINCE;
+  return COUNTERS.get(c)?.province || (/^\d{5}$/.test(c) && PROVINCES.find(p => c.startsWith(p[0]))?.[1]) || NO_PROVINCE;
 }
 
 // The internal key stays 'movement' (stored data and the database constraint use it).
@@ -210,7 +211,7 @@ export function summarize(records, { category, mode = 'quantity', hasAmount = fa
       if (p.ok) a = p.value;
       else { amountOk = false; warnings.push({ line: r.line, field: 'จำนวนเงินค้างส่ง(บาท)', reason: `${p.reason} — ไม่แสดงยอดเงินรวม`, value: r.amount == null ? '' : String(r.amount) }); }
     }
-    const code = r.code || '';
+    const code = officeCode(r.code);
     if (!code) warnings.push({ line: r.line, field: 'รหัสที่ทำการ', reason: 'ไม่มีรหัสที่ทำการ ใช้ชื่อแทน' });
     const key = code || `ไม่ระบุรหัส:${r.name || r.line}`;
     seen.set(key, (seen.get(key) || 0) + 1);
@@ -442,10 +443,10 @@ export function shipperReport(uploads, at = '') {
   if (!main.dataAt && !returns.dataAt) return null;
   const provinces = [...PROVINCES.map(p => p[1]), NO_PROVINCE].map(name => {
     const own = main.offices.filter(o => o.province === name), sum = k => own.reduce((t, o) => t + o[k], 0);
-    const listed = PROVINCE_OFFICES.get(name) || [], busy = new Set(own.map(o => o.code));
+    const listed = PROVINCE_OFFICES.get(name) || [], counters = [...COUNTERS.values()].filter(c => c.province === name), busy = new Set(own.map(o => o.code));
     // offices on the official list with nothing outstanding
-    const idle = listed.filter(o => !busy.has(o.code)).map(o => ({ ...o, province: name, shopee: 0, tiktok: 0, total: 0 }));
-    return { name, prefix: PROVINCES.find(p => p[1] === name)?.[0] || '', offices: own, idle, listed: listed.length, shopee: sum('shopee'), tiktok: sum('tiktok'), total: sum('total') };
+    const idle = [...listed, ...counters].filter(o => !busy.has(o.code)).map(o => ({ code: o.code, name: o.name, province: name, shopee: 0, tiktok: 0, total: 0 }));
+    return { name, prefix: PROVINCES.find(p => p[1] === name)?.[0] || '', offices: own, idle, listed: listed.length, counters: counters.length, shopee: sum('shopee'), tiktok: sum('tiktok'), total: sum('total') };
   }).filter(p => p.offices.length || p.listed);
   return { ...main, provinces, returns, repeated: repeatedSets([...sourcesOf(main), ...sourcesOf(returns)]) };
 }

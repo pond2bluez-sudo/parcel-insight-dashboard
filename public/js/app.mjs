@@ -5,7 +5,8 @@ import {
 } from './core.mjs';
 import { renderLineChart, changeText } from './chart.mjs';
 import { renderBreakdown, initBreakdown } from './breakdown.mjs';
-import { ic, brandIc, hydrateIcons } from './icons.mjs';
+import { ic, brandIc, ownerTag, hydrateIcons } from './icons.mjs';
+import { OFFICE_NAMES, parentOf } from './offices.mjs';
 import { initTheme, initFontSize, initPrint, isDark } from './theme.mjs';
 import { initCapture } from './capture.mjs';
 import { checkFile, duplicatePairs } from './checks.mjs';
@@ -22,7 +23,7 @@ const TITLES = { all: 'ภาพรวมทั้งหมด', cod: 'COD Remin
 
 const state = {
   date: bangkokNow().date, category: 'all', group: '', mode: 'previous', customBase: '', viewAt: '',
-  uploads: [], admin: false, hidden: new Set(), loading: 0, setPage: 1, officePage: 1, officeAll: false,
+  uploads: [], shipLast: null, admin: false, hidden: new Set(), loading: 0, setPage: 1, officePage: 1, officeAll: false,
   pending: null // upload preview
 };
 
@@ -69,6 +70,13 @@ function setDate(date) {
   load();
 }
 
+/** Best effort: without an answer the page just says the day has no Shopee / TikTok files. */
+async function findShipLast(ticket) {
+  const last = await api('latest?category=movement&before=' + state.date).catch(() => null);
+  if (ticket !== state.loading || !last?.uploads?.length) return;
+  state.shipLast = last;
+  if (state.category === 'movement') render();
+}
 async function load() {
   const ticket = ++state.loading;
   $('viewDate').value = state.date;
@@ -76,12 +84,13 @@ async function load() {
   try {
     const data = await api('day?date=' + encodeURIComponent(state.date));
     if (ticket !== state.loading) return;
-    state.uploads = data.uploads || [];
+    state.uploads = data.uploads || []; state.shipLast = null;
     render();
+    if (!state.uploads.some(u => u.category === 'movement')) findShipLast(ticket);
     if (state.admin) { up.dayCache.clear(); refreshTimeChips(); refreshQueue(); }
   } catch (e) {
     if (ticket !== state.loading) return;
-    state.uploads = [];
+    state.uploads = []; state.shipLast = null;
     render();
     $('statusLine').textContent = 'โหลดข้อมูลไม่สำเร็จ: ' + e.message;
   }
@@ -90,20 +99,24 @@ async function load() {
 /* ---------- derived data ---------- */
 // The overview adds up COD and Return only. Shopee / TikTok files come once a day and may hold the same parcels as Return,
 // so mixing them in would double count and leave most times of the day incomplete.
+/** The newest earlier Shopee / TikTok report, while the chosen day has none of its own (its files come later in the day). Null otherwise. */
+const standIn = () => (state.category === 'movement' && state.shipLast && !state.uploads.some(u => u.category === 'movement') ? state.shipLast : null);
+const shownDate = () => standIn()?.date ?? state.date;
+const shownUploads = () => standIn()?.uploads ?? state.uploads;
 const overviewUploads = () => state.uploads.filter(u => u.category !== 'movement');
 function scope() {
   if (state.category === 'all') return overviewUploads();
-  const list = scopeUploads(state.uploads, { category: state.category, group: state.group });
+  const list = scopeUploads(shownUploads(), { category: state.category, group: state.group });
   // an old Movement set without a customer code is not a round of the Shopee / TikTok report
   return state.category === 'movement' && list.some(u => u.group) ? list.filter(u => u.group) : list;
 }
-function scopePoints() { return buildPoints(scope(), state.date); }
+function scopePoints() { return buildPoints(scope(), shownDate()); }
 
 /* ---------- render ---------- */
 function render() {
   const today = bangkokNow().date;
-  $('thaiDate').textContent = thaiDate(state.date);
-  $('todayBadge').classList.toggle('hidden', state.date !== today);
+  $('thaiDate').textContent = thaiDate(shownDate());
+  $('todayBadge').classList.toggle('hidden', shownDate() !== today);
   $('eyebrow').textContent = TITLES[state.category];
   $('title').textContent = state.category === 'all' ? 'รายงานงานคงค้างระหว่างวัน' : state.category === 'movement' ? 'รายงานชิ้นงานคงค้าง Shopee และ TikTok' : `${TITLES[state.category]} · งานคงค้างระหว่างวัน`;
   $('viewDate').value = state.date;
@@ -116,7 +129,7 @@ function render() {
   renderExec();
   renderKpis(points);
   renderBreakdown({ uploads: state.uploads, category: state.category, viewAt: state.viewAt, date: state.date });
-  const ship = renderShippers({ uploads: state.uploads, category: state.category, viewAt: state.viewAt, date: state.date });
+  const ship = renderShippers({ uploads: shownUploads(), category: state.category, viewAt: state.viewAt, date: shownDate(), wanted: state.date });
   // Shopee / TikTok normally has one round a day: the intraday sections appear once two complete
   // rounds can be compared (files saved minutes apart are one round, not three incomplete ones).
   const intraday = !ship || points.filter(p => p.complete).length > 1;
@@ -129,10 +142,10 @@ function render() {
   if (state.category === 'all') renderOfficeOverview();
   else { $('officeSummary').classList.add('hidden'); $('officeTable').classList.remove('ovtable'); $('officeTitle').textContent = 'ที่ทำการคงค้าง'; }
   renderSets();
-  const n = state.category === 'movement' ? state.uploads.filter(u => u.category === 'movement').length : scope().length; // includes sets to send back
+  const n = state.category === 'movement' ? shownUploads().filter(u => u.category === 'movement').length : scope().length; // includes sets to send back
   const shipSets = state.category === 'all' ? state.uploads.length - n : 0;
   $('statusLine').textContent = n
-    ? `${thaiDate(state.date)} · ${n} ชุดข้อมูล · ${points.length} ช่วงเวลา${shipSets ? ` · Shopee/TikTok ${shipSets} ชุด` : ''}`
+    ? `${thaiDate(shownDate())} · ${n} ชุดข้อมูล · ${points.length} ช่วงเวลา${shipSets ? ` · Shopee/TikTok ${shipSets} ชุด` : ''}`
     : `ไม่มีข้อมูล${state.category === 'all' ? (shipSets ? ' COD / Return' : '') : ' ' + TITLES[state.category]}${state.group ? ' ' + groupLabel(state.group) : ''} ในวันที่ ${thaiDate(state.date)}${shipSets ? ` · Shopee/TikTok ${shipSets} ชุด` : ''}`;
 }
 
@@ -192,7 +205,7 @@ function renderKpis(points) {
     cards.push(kpi('จำนวนชิ้นงานลดลงสะสม', '—', esc(why), 'none', ic('down')));
     cards.push(kpi('เปอร์เซ็นต์ลดลงสะสม', '—', 'เปรียบเทียบไม่ได้', 'none', ic('percent')));
   }
-  cards.push(kpi('ชุดข้อมูลที่อัปโหลด', `${fmtInt(s.uploadsCount)}<small>ชุด</small>`, `${s.pointsCount} ช่วงเวลา · ${thaiDate(state.date, true)}`, '', ic('upload'), 'gold'));
+  cards.push(kpi('ชุดข้อมูลที่อัปโหลด', `${fmtInt(s.uploadsCount)}<small>ชุด</small>`, `${s.pointsCount} ช่วงเวลา · ${thaiDate(shownDate(), true)}`, '', ic('upload'), 'gold'));
   cards.push(kpi('เวลาอัปเดตล่าสุด', s.latest ? `${s.latest.label}<small>น.</small>` : '—', latestUploaded ? `บันทึกเข้าระบบ ${bkkTime(latestUploaded).time} น.` : 'ยังไม่มีการอัปโหลด', s.latest ? '' : 'none', ic('clock'), 'blue'));
   $('kpis').innerHTML = cards.join('');
   const parts = [];
@@ -202,7 +215,7 @@ function renderKpis(points) {
 }
 
 function seriesFor(cat, group, key, label, color) {
-  const pts = buildPoints(cat === 'all' ? overviewUploads() : scopeUploads(state.uploads, { category: cat, group }), state.date);
+  const pts = buildPoints(cat === 'all' ? overviewUploads() : scopeUploads(shownUploads(), { category: cat, group }), shownDate());
   return { key, label, color, points: pts };
 }
 function renderChart() {
@@ -300,7 +313,7 @@ function renderOffices(points, rows) {
     return chip(trendCls(r.diff), `${fmtInt(Math.abs(r.diff))}${r.pct == null ? '' : ` · ${fmtPct(Math.abs(r.pct))}`}`);
   };
   $('topChart').innerHTML = top.length ? top.map(r => `<div class="bar"><div class="rk">${r.rank}</div>
-    <div><div class="nm"><small>${esc(r.code)}</small>${esc(r.name)}</div><div class="track"><div class="fill" style="width:${(r.qty / max) * 100}%"></div></div></div>
+    <div><div class="nm"><small>${esc(r.code)}</small>${esc(r.name || OFFICE_NAMES.get(r.code))}${ownerTag(r.code)}</div><div class="track"><div class="fill" style="width:${(r.qty / max) * 100}%"></div></div></div>
     <div class="val">${fmtInt(r.qty)}${changeCell(r)}</div></div>`).join('') : `<div class="empty">${p.qty == null ? 'จำนวนชิ้นของช่วงนี้ไม่ถูกต้อง จึงไม่จัดอันดับ' : 'ไม่มีรายการที่ทำการ'}</div>`;
   $('goneNote').textContent = result.gone.length ? `มี ${result.gone.length} ที่ทำการที่พบใน ${row.base.label} น. แต่ไม่พบในชุดข้อมูล ${p.label} น. (แสดงในตารางด้านล่าง ไม่ถือเป็นศูนย์)` : '';
   const isCod = state.category === 'cod';
@@ -312,11 +325,11 @@ function renderOffices(points, rows) {
   const all = [...result.rows, ...result.gone];
   state.officeRows = all;
   const q = $('officeSearch').value.trim().toLowerCase();
-  const list = all.filter(r => !q || `${r.code} ${r.name}`.toLowerCase().includes(q));
+  const list = all.filter(r => !q || `${r.code} ${r.name} ${parentOf(r.code)}`.toLowerCase().includes(q));
   const page = officePage(list);
   const isRet = state.category === 'return';
   $('officeTable').innerHTML = `<thead><tr><th class="num">อันดับ</th><th>รหัสที่ทำการ</th><th>ชื่อที่ทำการ</th><th class="num">จำนวนชิ้นคงค้าง</th>${isCod ? '<th class="num">เงินค้างส่ง (บาท)</th>' : ''}<th class="num">ยอดช่วงเทียบ</th><th class="num">ผลต่าง</th><th class="num">% เปลี่ยนแปลง</th><th>สถานะ</th></tr></thead>
-    <tbody>${page.map(r => `<tr><td class="num">${r.rank ?? '—'}</td><td class="strong">${esc(r.code)}</td><td>${esc(r.name)}</td>
+    <tbody>${page.map(r => `<tr><td class="num">${r.rank ?? '—'}</td><td class="strong">${esc(r.code)}</td><td>${esc(r.name || OFFICE_NAMES.get(r.code))}${ownerTag(r.code)}</td>
       <td class="num qty${isRet && r.status !== 'gone' && r.qty > 0 ? ' blink' : ''}">${r.status === 'gone' ? '<span class="t-none">ไม่พบ</span>' : fmtInt(r.qty)}</td>${isCod ? `<td class="num${r.status !== 'gone' && r.amount > 0 ? ' blink' : ''}">${r.status === 'gone' ? '—' : fmtMoney(r.amount)}</td>` : ''}
       <td class="num">${r.baseQty == null ? '—' : fmtInt(r.baseQty)}</td>
       <td class="num">${r.diff == null ? '—' : chip(trendCls(r.diff), `${r.diff > 0 ? '+' : ''}${fmtInt(r.diff)}`)}</td>
@@ -353,7 +366,7 @@ function overviewRows() {
   const v = officeOverview(state.uploads, state.viewAt);
   const q = $('officeSearch').value.trim().toLowerCase();
   const k = oview.sort, d = oview.dir;
-  const rows = v.rows.filter(r => !q || (r.code + ' ' + r.name).toLowerCase().includes(q)).sort((a, b) => {
+  const rows = v.rows.filter(r => !q || (r.code + ' ' + r.name + ' ' + parentOf(r.code)).toLowerCase().includes(q)).sort((a, b) => {
     const x = a[k], y = b[k];
     if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
     return (typeof x === 'string' ? x.localeCompare(y, 'th') : x - y) * d || b.total - a.total;
@@ -378,7 +391,7 @@ function renderOfficeOverview() {
     (v.mov ? tile('mov', 'Movement เดิม · ชิ้นงานทั้งหมด', fmtInt(v.mov.qty), 'ชิ้น', 'ข้อมูล ณ ' + at(v.mov)) : '') +
     tile('ofc', 'จำนวนที่ทำการที่มีงานคงค้าง', fmtInt(v.rows.filter(r => r.total > 0).length), 'แห่ง', 'จาก COD และ Return');
   const sum = key => rows.reduce((s, r) => s + (r[key] || 0), 0);
-  const cell = (key, r) => key === 'code' ? '<td class="strong">' + esc(r.code) + '</td>' : key === 'name' ? '<td>' + esc(r.name) + '</td>'
+  const cell = (key, r) => key === 'code' ? '<td class="strong">' + esc(r.code) + '</td>' : key === 'name' ? '<td>' + esc(r.name || OFFICE_NAMES.get(r.code)) + ownerTag(r.code) + '</td>'
     : key === 'codAmount' ? '<td class="num money">' + (r.codAmount == null ? '—' : fmtMoney(r.codAmount)) + '</td>'
     : key === 'retCrit' ? '<td class="num">' + (r.retCrit ? '<span class="chg up">' + fmtInt(r.retCrit) + '</span>' : '<span class="t-none">0</span>') + '</td>'
     : key === 'total' ? '<td class="num qty">' + fmtInt(r.total) + '</td>'
@@ -877,7 +890,7 @@ function init() {
   });
   const reportHead = verb => {
     const n = bangkokNow();
-    return '<div><b>QMS COD &amp; RETURN REMINDER ปข.5</b> · ส่วนบริการหลังการขายและคุณภาพ ปข.5</div><span>รายงานวันที่ ' + esc(thaiDate(state.date)) + ' · ' + esc(TITLES[state.category]) + ' · ' + verb + ' ' + esc(thaiDate(n.date)) + ' ' + n.time + ' น.</span>';
+    return '<div><b>QMS COD &amp; RETURN REMINDER ปข.5</b> · ส่วนบริการหลังการขายและคุณภาพ ปข.5</div><span>รายงานวันที่ ' + esc(thaiDate(shownDate())) + ' · ' + esc(TITLES[state.category]) + ' · ' + verb + ' ' + esc(thaiDate(n.date)) + ' ' + n.time + ' น.</span>';
   };
   $('printBtn').onclick = () => window.print();
   window.addEventListener('beforeprint', () => { $('printHead').innerHTML = reportHead('พิมพ์เมื่อ'); });
@@ -895,19 +908,19 @@ function init() {
       render(); window.scrollTo({ top, behavior: 'instant' });
     }
   };
-  initCapture({ menus: TITLES, current: () => state.category, showMenu, toast, allRows: on => { state.officeAll = on; render(); }, info: () => ({ head: reportHead('บันทึกภาพเมื่อ'), file: `QMS_${state.category === 'all' ? 'overview' : state.category}_${state.date}_${bangkokNow().time.replace(':', '')}` }) });
-  $('trendCsv').onclick = () => csvDownload(`trend-${state.category}-${state.date}.csv`, [
+  initCapture({ menus: TITLES, current: () => state.category, showMenu, toast, allRows: on => { state.officeAll = on; render(); }, info: () => ({ head: reportHead('บันทึกภาพเมื่อ'), file: `QMS_${state.category === 'all' ? 'overview' : state.category}_${shownDate()}_${bangkokNow().time.replace(':', '')}` }) });
+  $('trendCsv').onclick = () => csvDownload(`trend-${state.category}-${shownDate()}.csv`, [
     ['ครั้งที่', 'เวลาอัปโหลด', 'จำนวนชิ้นงาน', 'เวลาเปรียบเทียบ', 'ระยะเวลา(นาที)', 'ผลต่างจำนวนชิ้น', 'เปอร์เซ็นต์เปลี่ยนแปลง', 'อัตราลดลงต่อชั่วโมง', 'แนวโน้ม', 'หมายเหตุ'],
     ...(state.trendRows || []).map(r => [r.seq, r.point.label, r.point.qty ?? '', r.base?.label ?? '', r.cmp?.minutes ?? '', r.cmp?.comparable ? r.cmp.diff : '',
       r.cmp?.comparable && r.cmp.pctChange != null ? r.cmp.pctChange.toFixed(2) : '', r.cmp?.comparable && r.cmp.ratePerHour != null ? r.cmp.ratePerHour.toFixed(2) : '',
       r.cmp ? (r.cmp.comparable ? trendWord(r.cmp.diff) : 'เปรียบเทียบไม่ได้') : '', trendNote(r)])
   ]);
   $('officeCsv').onclick = () => state.category === 'all' ? csvDownload('offices-overview-' + state.date + '.csv', [
-    ['อันดับ', 'รหัสที่ทำการ', 'ชื่อที่ทำการ', 'COD (ชิ้น)', 'COD เงินค้างส่ง (บาท)', 'Return (ชิ้น)', 'Return วิกฤต 8-15 วัน (ชิ้น)', 'รวม COD + Return (ชิ้น)', 'Shopee (ชิ้น)', 'TikTok (ชิ้น)', 'Movement เดิม (ชิ้น)'],
-    ...(state.overviewRows || []).map((r, i) => [i + 1, r.code, r.name, r.codQty, r.codAmount ?? '', r.retQty, r.retCrit, r.total, r.shopee, r.tiktok, r.movQty])
-  ]) : csvDownload(`offices-${state.category}-${state.date}.csv`, [
-    ['อันดับ', 'รหัสที่ทำการ', 'ชื่อที่ทำการ', 'จำนวนชิ้นคงค้าง', 'เงินค้างส่ง(บาท)', 'ยอดช่วงเทียบ', 'ผลต่าง', 'เปอร์เซ็นต์เปลี่ยนแปลง', 'สถานะ'],
-    ...(state.officeRows || []).map(r => [r.rank ?? '', r.code, r.name, r.status === 'gone' ? '' : r.qty, r.amount ?? '', r.baseQty ?? '', r.diff ?? '', r.pct == null ? '' : r.pct.toFixed(2), r.status])
+    ['อันดับ', 'รหัสที่ทำการ', 'ชื่อที่ทำการ', 'COD (ชิ้น)', 'COD เงินค้างส่ง (บาท)', 'Return (ชิ้น)', 'Return วิกฤต 8-15 วัน (ชิ้น)', 'รวม COD + Return (ชิ้น)', 'Shopee (ชิ้น)', 'TikTok (ชิ้น)', 'Movement เดิม (ชิ้น)', 'ปณ.ควบคุมดูแล'],
+    ...(state.overviewRows || []).map((r, i) => [i + 1, r.code, r.name, r.codQty, r.codAmount ?? '', r.retQty, r.retCrit, r.total, r.shopee, r.tiktok, r.movQty, parentOf(r.code)])
+  ]) : csvDownload(`offices-${state.category}-${shownDate()}.csv`, [
+    ['อันดับ', 'รหัสที่ทำการ', 'ชื่อที่ทำการ', 'จำนวนชิ้นคงค้าง', 'เงินค้างส่ง(บาท)', 'ยอดช่วงเทียบ', 'ผลต่าง', 'เปอร์เซ็นต์เปลี่ยนแปลง', 'สถานะ', 'ปณ.ควบคุมดูแล'],
+    ...(state.officeRows || []).map(r => [r.rank ?? '', r.code, r.name, r.status === 'gone' ? '' : r.qty, r.amount ?? '', r.baseQty ?? '', r.diff ?? '', r.pct == null ? '' : r.pct.toFixed(2), r.status, parentOf(r.code)])
   ]);
   let rz;
   window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(renderChart, 150); });

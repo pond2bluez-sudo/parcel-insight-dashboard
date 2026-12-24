@@ -191,3 +191,19 @@ test('real Excel samples: totals come from จำนวน(ชิ้น), not ro
   assert.ok(offices.every((o, i) => i === 0 || offices[i - 1].qty >= o.qty));
   assert.equal(offices.reduce((s, o) => s + o.qty, 0), sumQty(ret));
 });
+
+test('the latest earlier Shopee / TikTok day is found without signing in', async () => {
+  const add = (day, group, code) => call('upload', { category: 'movement', group, reportDate: day, dataAt: day + 'T13:44', fileName: 't.xlsx', records: [{ line: 2, code, name: '', qty: 9 }] });
+  assert.equal((await add('2026-10-05', '89759', '00052')).status, 200);
+  assert.equal((await add('2026-10-05', 'R191227', '57130')).status, 200);
+  assert.equal((await add('2026-10-03', '89759', '57130')).status, 200);
+  const latest = async before => (await call('latest?category=movement&before=' + before)).data;
+  const a = await latest('2026-10-08');
+  assert.deepEqual([a.date, a.uploads.map(u => u.group).sort()], ['2026-10-05', ['89759', 'R191227']]);
+  assert.ok(a.uploads.every(u => u.category === 'movement'));
+  assert.equal((await latest('2026-10-05')).date, '2026-10-03');
+  assert.deepEqual(await latest('2026-10-03'), { date: '', uploads: [] });
+  assert.equal((await call('latest?category=movement&before=x')).status, 400);
+  assert.equal((await call('latest?category=nope&before=2026-10-08')).status, 400);
+  for (const d of ['2026-10-03', '2026-10-05']) for (const u of (await call('day?date=' + d)).data.uploads) await call('delete', { id: u.id });
+});

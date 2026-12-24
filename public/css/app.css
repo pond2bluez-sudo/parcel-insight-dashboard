@@ -919,3 +919,10 @@ html:is([data-fs="xl"], [data-fs="xxl"]) .shcards { grid-template-columns: repea
 .capture.sheet .shretlist li { font-size: calc(18px * var(--z, 1)); } .capture.sheet .shretlist small { font-size: calc(14.5px * var(--z, 1)); }
 .capture.sheet .shtop .shname b { display: inline; font-size: 17.5px; } .capture.sheet .shtop .shname small { display: inline; margin-left: 8px; font-size: 13.5px; } .capture.sheet .shtop .shqty { font-size: 20px; }
 .capture.sheet .shtop :is(td, th) { padding: 5px 10px; } .capture.sheet .shtop .shbar { width: 20%; }
+
+/* ---------- service counters (คปณ.): the supervising office under the name ---------- */
+.owner { display: block; margin: 1px 0 0; font-size: .8em; font-weight: 600; line-height: 1.35; color: var(--muted); }
+.shretlist .owner, .capture.sheet .shretlist .owner { margin-left: 0; font-size: .8em; }
+/* ---------- the chosen day has no Shopee / TikTok files yet: the report shown is an earlier one ---------- */
+.shnote { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; padding: 11px 16px; border: 1px solid var(--post-red); border-radius: 12px; background: var(--card); color: var(--ink); font-size: calc(14.5px * var(--fs)); font-weight: 600; }
+.shnote.hidden { display: none; } .shnote .ic { flex: none; width: 20px; height: 20px; color: var(--post-red); } .shnote b { font-weight: 800; }

@@ -10,6 +10,48 @@ const LIST = {
   'ปจ.เชียงราย': '57000 เชียงราย|57001 ลานนา|57002 สี่แยกแม่กรณ์|57100 บ้านดู่|57110 แม่จัน|57120 พาน|57130 แม่สาย|57140 เชียงของ|57150 เชียงแสน|57160 เทิง|57170 เวียงป่าเป้า|57180 แม่สรวย|57190 ป่าแดด|57210 เวียงชัย|57220 ห้วยไคร้|57230 ปล้อง|57240 แม่คำ|57250 แม่ลาว|57260 แม่เจดีย์|57270 จันจว้า|57280 แม่เย็น|57290 พญาเม็งราย|57310 เวียงแก่น|57340 ขุนตาล|57350 เวียงเชียงรุ้ง',
   'ปจ.แม่ฮ่องสอน': '58000 แม่ฮ่องสอน|58110 แม่สะเรียง|58120 แม่ลาน้อย|58130 ปาย|58140 ขุนยวม|58150 ปางมะผ้า',
 };
+// Service counters (เคาน์เตอร์บริการไปรษณีย์, คปณ.): code|name|office that supervises it. Their codes say nothing about the province.
+const COUNTER_LIST = `
+00052|ตลาดดอยเวา|ปณ.แม่สาย
+00060|นิคมอุตสาหกรรมลำพูน|ปจ.ลำพูน
+00095|มหาวิทยาลัยพะเยา|ปจ.พะเยา
+00096|มหาวิทยาลัยแม่ฟ้าหลวง|ปณ.บ้านดู่
+00111|ศูนย์ราชการลำปาง|ปจ.ลำปาง
+00171|ท่าอากาศยานแม่ฟ้าหลวงเชียงราย|ปจ.เชียงราย
+00174|GCS เชียงใหม่|ปจ.เชียงใหม่
+00187|เซ็นทรัล เฟสติวัล เชียงใหม่|ปจ.เชียงใหม่
+00196|ถนนพ่อขุนเม็งรายมหาราช|ปจ.เชียงราย
+00236|แม่กา|ปจ.พะเยา
+00257|ตลาดเมืองพาน|ปณ.พาน
+00258|ปตท สันกำแพง|ปจ.เชียงใหม่
+00263|ถนนสุเทพ|ปจ.เชียงใหม่
+00292|สยามทีวีเชียงใหม่|ปจ.เชียงใหม่
+00337|เมญ่า ไลฟ์สไตล์ ช็อปปิ้ง เซ็นเตอร์|ปจ.เชียงใหม่
+00338|ท่าสุด|ปณ.บ้านดู่
+00339|ป่ายาง|ปณ.แม่สาย
+00395|น้ำทองน่าน|ปจ.น่าน
+00406|เวียงบูรพา พีทีที สเตชั่น|ปจ.เชียงราย
+00441|ศาลากลางจังหวัดเชียงราย|ปจ.เชียงราย
+00442|เซ็นทรัลลำปาง|ปจ.ลำปาง
+00443|ศรีภูมิ|ปจ.เชียงใหม่
+00445|แม็คโครหางดง|ปจ.เชียงใหม่
+00446|ภูซาง|ปณ.เชียงคำ`;
 /** Offices of each province office, in list order: Map(ปจ. → [{ code, name }]) */
 export const PROVINCE_OFFICES = new Map(Object.entries(LIST).map(([p, s]) => [p, s.split('|').map(x => ({ code: x.slice(0, 5), name: x.slice(6) }))]));
-export const OFFICE_NAMES = new Map([...PROVINCE_OFFICES.values()].flat().map(o => [o.code, o.name]));
+/** Counters: Map(code → { code, name, parent: 'ปณ.แม่สาย', parentCode, province }) */
+export const COUNTERS = new Map(COUNTER_LIST.trim().split('\n').map(line => {
+  const [code, name, parent] = line.split('|');
+  for (const [province, list] of PROVINCE_OFFICES) {
+    const own = parent === province ? list[0] : list.find(o => 'ปณ.' + o.name === parent); // the first office is the province office itself
+    if (own) return [code, { code, name: 'คปณ.' + name, parent, parentCode: own.code, province }];
+  }
+  throw new Error('No supervising office for ' + code);
+}));
+export const OFFICE_NAMES = new Map([...[...PROVINCE_OFFICES.values()].flat(), ...COUNTERS.values()].map(o => [o.code, o.name]));
+/** The office that supervises a counter, '' for an ordinary office. */
+export const parentOf = code => COUNTERS.get(code)?.parent || '';
+/** A counter code without its leading zeros (Excel stored it as a number) is completed; any other code stays as written. */
+export function officeCode(code) {
+  const c = String(code ?? '').trim();
+  return /^\d{1,4}$/.test(c) && COUNTERS.has(c.padStart(5, '0')) ? c.padStart(5, '0') : c;
+}

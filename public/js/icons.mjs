@@ -1,5 +1,7 @@
 // Small inline SVG icon set (stroke icons, 24×24, inherit colour from the text).
 // ic(name) returns markup; hydrateIcons() fills every static <… data-ic="name"> placeholder.
+import { parentOf } from './offices.mjs';
+
 const P = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
@@ -49,6 +51,8 @@ const BRAND_MARK = {
   tiktok: `<svg viewBox="-1 -1 26 26" aria-hidden="true" focusable="false"><path fill="#25f4ee" transform="translate(-1 -.8)" d="${TT}"/><path fill="#fe2c55" transform="translate(1 .8)" d="${TT}"/><path fill="#010101" d="${TT}"/></svg>`
 };
 export const brandIc = (key, cls = '') => `<i class="bic ${key}${cls ? ' ' + cls : ''}">${BRAND_MARK[key] || ''}</i>`;
+/** Small line under a service counter's name: the office that supervises it. */
+export const ownerTag = code => (parentOf(code) ? `<small class="owner">ควบคุมโดย ${parentOf(code)}</small>` : '');
 export function hydrateIcons(root = document) {
   root.querySelectorAll('[data-brands]').forEach(el => { if (!el.firstChild) el.innerHTML = brandIc('shopee') + brandIc('tiktok'); });
   root.querySelectorAll('[data-ic]').forEach(el => { if (!el.querySelector('svg.ic')) el.insertAdjacentHTML('afterbegin', ic(el.dataset.ic)); });

@@ -5,6 +5,7 @@ import {
   officeComparison, scopeUploads, normalizeGroup, minutesFrom, timeLabel, groupSnapshot, mergeOffices, officeOverview,
   shipperReport, validGroup, provinceOf, groupLabel, comboLabel
 } from '../public/js/core.mjs';
+import { COUNTERS, OFFICE_NAMES, parentOf } from '../public/js/offices.mjs';
 
 const D = '2026-12-21';
 const up = (time, qty, extra = {}) => ({ id: time, source: 'upload', category: 'return', group: '1-4', reportDate: D, dataAt: `${D}T${time}`, totalQty: qty, totalAmount: null, offices: [], ...extra });
@@ -267,7 +268,7 @@ test('Shopee / TikTok report: brands, own latest set per customer code, province
   assert.equal(r.provinces.reduce((s, p) => s + p.listed, 0), 136);
   assert.equal(r.brands.shopee.offices[1].name, 'แม่สาย');              // name from the office list
   const cr = r.provinces.find(p => p.name === 'ปจ.เชียงราย');
-  assert.deepEqual([cr.listed, cr.offices.length, cr.idle.length], [25, 2, 24]); // 57701 is a delivery centre, not on the list
+  assert.deepEqual([cr.listed, cr.offices.length, cr.idle.length], [25, 2, 24 + 9]); // 57701 is a delivery centre, not on the list; 9 service counters are listed with the offices
   assert.equal(r.provinces.reduce((s, p) => s + p.total, 0), r.total);
 
   const early = shipperReport(list, D + 'T08:30');
@@ -325,4 +326,24 @@ test('Shopee / TikTok: province offices come in postcode order', () => {
   const r = shipperReport([up('09:00', 10, { category: 'movement', group: '89759', offices: [{ code: '58110', name: '', qty: 9, amount: null }, { code: '50270', name: '', qty: 1, amount: null }] })]);
   assert.deepEqual(r.provinces.map(p => p.prefix), ['50', '51', '52', '53', '54', '55', '56', '57', '58']);
   assert.deepEqual(r.provinces.slice(0, 9).map(p => p.name), ['ปจ.เชียงใหม่', 'ปจ.ลำพูน', 'ปจ.ลำปาง', 'ปจ.อุตรดิตถ์', 'ปจ.แพร่', 'ปจ.น่าน', 'ปจ.พะเยา', 'ปจ.เชียงราย', 'ปจ.แม่ฮ่องสอน']);
+});
+
+test('service counters (คปณ. 00xxx) belong to the office that supervises them', () => {
+  assert.equal(COUNTERS.size, 24);
+  for (const c of COUNTERS.values()) assert.ok(OFFICE_NAMES.has(c.parentCode) && !c.parentCode.startsWith('00'), c.code);
+  assert.deepEqual([parentOf('00052'), parentOf('00446'), parentOf('00060'), parentOf('57130')], ['ปณ.แม่สาย', 'ปณ.เชียงคำ', 'ปจ.ลำพูน', '']);
+  assert.deepEqual(['00052', '00446', '00395', '00111', '00999'].map(provinceOf), ['ปจ.เชียงราย', 'ปจ.พะเยา', 'ปจ.น่าน', 'ปจ.ลำปาง', 'ไม่พบสังกัด']);
+
+  const set = (group, code, qty) => up('09:00', qty, { category: 'movement', group, offices: [{ code, name: '', qty, amount: null }] });
+  const r = shipperReport([set('89759', '00052', 5), set('R191227', '00446', 2)]);
+  const cr = r.provinces.find(p => p.name === 'ปจ.เชียงราย');
+  assert.deepEqual([cr.total, cr.listed, cr.counters], [5, 25, 9]);
+  assert.deepEqual([cr.offices[0].name, r.returns.offices[0].province], ['คปณ.ตลาดดอยเวา', 'ปจ.พะเยา']);
+  assert.ok(!r.provinces.some(p => p.name === 'ไม่พบสังกัด'));
+});
+
+test('a counter code that lost its leading zeros in Excel is restored; other codes are kept as written', () => {
+  const s = summarize([{ line: 2, code: '52', name: 'ก', qty: 3 }, { line: 3, code: '00052', name: 'ก', qty: 4 }, { line: 4, code: '53', name: 'ข', qty: 1 }, { line: 5, code: '57130', name: 'ค', qty: 2 }], { category: 'movement' });
+  assert.deepEqual(s.offices.map(o => [o.code, o.qty]), [['00052', 7], ['57130', 2], ['53', 1]]);
+  assert.equal(s.totalQty, 10);
 });

@@ -61,6 +61,7 @@ async function route(request, env, url) {
   if (p === '/api/logout' && m === 'POST') return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': '__Host-parcel_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict' } });
   if (p === '/api/day' && m === 'GET') return readDay(url, env);
   if (p === '/api/dates' && m === 'GET') return readDates(env);
+  if (p === '/api/latest' && m === 'GET') return readLatest(url, env);
   if (p === '/api/upload' && m === 'POST') {
     if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
     return saveUpload(request, env);
@@ -149,6 +150,15 @@ async function readDay(url, env) {
   const uploads = rows.results.map(uploadFromRow);
   const legacy = await readLegacy(date, env);
   return json({ date, uploads: [...uploads, ...legacy] });
+}
+
+// The newest day before `before` that has sets of a category: some reports (Shopee / TikTok) come later in the day than others.
+async function readLatest(url, env) {
+  const category = url.searchParams.get('category'), before = url.searchParams.get('before');
+  if (!Object.hasOwn(CATEGORIES, category || '') || !isDate(before)) return json({ error: 'หมวดหรือวันที่ไม่ถูกต้อง' }, 400);
+  const rows = await env.DB.prepare(`SELECT * FROM report_uploads WHERE category = ?1 AND aging_group <> '' AND report_date =
+    (SELECT MAX(report_date) FROM report_uploads WHERE category = ?1 AND aging_group <> '' AND report_date < ?2) ORDER BY data_at, aging_group`).bind(category, before).all();
+  return json({ date: rows.results[0]?.report_date || '', uploads: rows.results.map(uploadFromRow) });
 }
 
 async function readDates(env) {
