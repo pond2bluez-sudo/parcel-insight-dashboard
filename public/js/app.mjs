@@ -267,21 +267,23 @@ function trendNote(r) {
   return notes.join(' · ');
 }
 function renderTrend(rows) {
+  const noted = state.admin; // the note column is for signed-in admins only
+  $('trendSearch').placeholder = noted ? 'ค้นหาเวลา / หมายเหตุ…' : 'ค้นหาเวลา…';
   const modeText = { previous: 'A · เทียบกับการอัปโหลดครั้งก่อน', first: 'B · เทียบกับการอัปโหลดครั้งแรกของวัน', custom: 'C · เทียบกับเวลาที่เลือก' }[state.mode];
   $('trendSub').textContent = `${modeText} · ผลต่าง = ยอดปัจจุบัน − ยอดเทียบ · % = (ปัจจุบัน − เทียบ) ÷ เทียบ × 100 · อัตรา = ชิ้นที่ลดลง ÷ (นาที ÷ 60)`;
   const q = $('trendSearch').value.trim().toLowerCase();
   const body = rows.map(r => {
     const [dur, diff, pct, rate, trend] = cmpCells(r.cmp);
-    const note = trendNote(r);
+    const note = noted ? trendNote(r) : '';
     const sets = r.point.uploads.map(u => comboLabel(comboOf(u))).join(', ');
     return { text: `${r.point.label} ${note} ${sets}`.toLowerCase(), html: `<tr>
       <td class="num"><span class="seq">${r.seq}</span></td><td class="strong">${esc(r.point.label)} น.</td>
       <td class="num qty">${r.point.qty == null ? '<span class="t-up">ไม่ถูกต้อง</span>' : fmtInt(r.point.qty)}</td>
-      <td>${r.base ? esc(r.base.label) + ' น.' : '—'}</td><td>${dur}</td><td class="num">${diff}</td><td class="num">${pct}</td><td class="num">${rate}</td><td>${trend}</td>
-      <td class="wrap">${esc(note) || '<span class="t-none">—</span>'}</td></tr>` };
+      <td>${r.base ? esc(r.base.label) + ' น.' : '—'}</td><td>${dur}</td><td class="num">${diff}</td><td class="num">${pct}</td><td class="num">${rate}</td><td>${trend}</td>${noted ? `
+      <td class="wrap">${esc(note) || '<span class="t-none">—</span>'}</td>` : ''}</tr>` };
   }).filter(r => !q || r.text.includes(q));
-  $('trendTable').innerHTML = `<thead><tr><th class="num">ครั้งที่</th><th>เวลาอัปโหลด</th><th class="num">จำนวนชิ้นงาน</th><th>เวลาเปรียบเทียบ</th><th>ระยะเวลา</th><th class="num">ผลต่างจำนวนชิ้น</th><th class="num">เปอร์เซ็นต์เปลี่ยนแปลง</th><th class="num">อัตราเฉลี่ย</th><th>แนวโน้ม</th><th>ข้อจำกัด / หมายเหตุ</th></tr></thead>
-    <tbody>${body.map(r => r.html).join('') || `<tr><td class="emptycell" colspan="10">${rows.length ? 'ไม่พบรายการที่ค้นหา' : 'ยังไม่มีชุดข้อมูลในขอบเขตที่เลือก'}</td></tr>`}</tbody>`;
+  $('trendTable').innerHTML = `<thead><tr><th class="num">ครั้งที่</th><th>เวลาอัปโหลด</th><th class="num">จำนวนชิ้นงาน</th><th>เวลาเปรียบเทียบ</th><th>ระยะเวลา</th><th class="num">ผลต่างจำนวนชิ้น</th><th class="num">เปอร์เซ็นต์เปลี่ยนแปลง</th><th class="num">อัตราเฉลี่ย</th><th>แนวโน้ม</th>${noted ? '<th>ข้อจำกัด / หมายเหตุ</th>' : ''}</tr></thead>
+    <tbody>${body.map(r => r.html).join('') || `<tr><td class="emptycell" colspan="${noted ? 10 : 9}">${rows.length ? 'ไม่พบรายการที่ค้นหา' : 'ยังไม่มีชุดข้อมูลในขอบเขตที่เลือก'}</td></tr>`}</tbody>`;
   state.trendRows = rows;
 }
 
@@ -547,6 +549,7 @@ async function checkSession() {
   $('adminBtn').textContent = state.admin ? 'ออกจากระบบ' : 'เข้าสู่ระบบผู้ดูแล';
   $('uploadPanel').classList.toggle('hidden', !state.admin);
   renderSets();
+  if (state.trendRows) renderTrend(state.trendRows);
   if (state.admin) { refreshTimeChips(); refreshQueue(); refreshStorage(); }
 }
 function initLogin() {
@@ -910,10 +913,10 @@ function init() {
   };
   initCapture({ menus: TITLES, current: () => state.category, showMenu, toast, allRows: on => { state.officeAll = on; render(); }, info: () => ({ head: reportHead('บันทึกภาพเมื่อ'), file: `QMS_${state.category === 'all' ? 'overview' : state.category}_${shownDate()}_${bangkokNow().time.replace(':', '')}` }) });
   $('trendCsv').onclick = () => csvDownload(`trend-${state.category}-${shownDate()}.csv`, [
-    ['ครั้งที่', 'เวลาอัปโหลด', 'จำนวนชิ้นงาน', 'เวลาเปรียบเทียบ', 'ระยะเวลา(นาที)', 'ผลต่างจำนวนชิ้น', 'เปอร์เซ็นต์เปลี่ยนแปลง', 'อัตราลดลงต่อชั่วโมง', 'แนวโน้ม', 'หมายเหตุ'],
+    ['ครั้งที่', 'เวลาอัปโหลด', 'จำนวนชิ้นงาน', 'เวลาเปรียบเทียบ', 'ระยะเวลา(นาที)', 'ผลต่างจำนวนชิ้น', 'เปอร์เซ็นต์เปลี่ยนแปลง', 'อัตราลดลงต่อชั่วโมง', 'แนวโน้ม', ...(state.admin ? ['หมายเหตุ'] : [])],
     ...(state.trendRows || []).map(r => [r.seq, r.point.label, r.point.qty ?? '', r.base?.label ?? '', r.cmp?.minutes ?? '', r.cmp?.comparable ? r.cmp.diff : '',
       r.cmp?.comparable && r.cmp.pctChange != null ? r.cmp.pctChange.toFixed(2) : '', r.cmp?.comparable && r.cmp.ratePerHour != null ? r.cmp.ratePerHour.toFixed(2) : '',
-      r.cmp ? (r.cmp.comparable ? trendWord(r.cmp.diff) : 'เปรียบเทียบไม่ได้') : '', trendNote(r)])
+      r.cmp ? (r.cmp.comparable ? trendWord(r.cmp.diff) : 'เปรียบเทียบไม่ได้') : '', ...(state.admin ? [trendNote(r)] : [])])
   ]);
   $('officeCsv').onclick = () => state.category === 'all' ? csvDownload('offices-overview-' + state.date + '.csv', [
     ['อันดับ', 'รหัสที่ทำการ', 'ชื่อที่ทำการ', 'COD (ชิ้น)', 'COD เงินค้างส่ง (บาท)', 'Return (ชิ้น)', 'Return วิกฤต 8-15 วัน (ชิ้น)', 'รวม COD + Return (ชิ้น)', 'Shopee (ชิ้น)', 'TikTok (ชิ้น)', 'Movement เดิม (ชิ้น)', 'ปณ.ควบคุมดูแล'],
