@@ -1,6 +1,9 @@
 // Light / dark theme. The choice is kept in localStorage; with no choice the OS setting is followed.
 const KEY = 'qms-theme';
 const root = document.documentElement;
+/** Warnings about the data (wrong counts, rounds that cannot be compared, repeated files) are for signed-in admins only; others get '' or `plain`. */
+export const notice = { on: false };
+export const warn = (html, plain = '') => (notice.on ? html : plain);
 export const isDark = () => root.dataset.theme === 'dark';
 // Pick a colour for SVG attributes, which cannot use CSS variables.
 export const tc = (light, dark) => (isDark() ? dark : light);

@@ -2,7 +2,7 @@
 import { BRANDS, SHIPPERS, SHIP_KINDS, shipperReport, groupLabel, timeLabel, thaiDate, fmtInt, fmtPct } from './core.mjs';
 import { ic, brandIc, ownerTag } from './icons.mjs';
 import { parentOf } from './offices.mjs';
-import { partSizeCtl, initPartSizes } from './theme.mjs';
+import { partSizeCtl, initPartSizes, notice, warn } from './theme.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -14,14 +14,14 @@ const view = { report: null, date: '', all: false }; // all: list offices withou
 export function renderShippers({ uploads, category, viewAt, date, wanted = date }) {
   const r = category === 'movement' ? shipperReport(uploads, viewAt) : null;
   view.report = r; view.date = date;
-  $('shipNote').classList.toggle('hidden', !r || wanted === date);
+  $('shipNote').classList.toggle('hidden', !r || wanted === date || !notice.on); // the page title always gives the date of the report shown
   $('shipNote').innerHTML = `${ic('clock')}<span>ยังไม่มีไฟล์ Shopee / TikTok ของวันที่ ${thaiDate(wanted)} — กำลังแสดงรายงานล่าสุด <b>วันที่ ${thaiDate(date)}</b></span>`;
   // A code without a file is normal: some days there is nothing to upload for it. It is left out quietly, never shown as 0.
   ['shipTotals', 'shipExec', 'shipTop', 'shipProv', 'shipReturn'].forEach(id => $(id).classList.toggle('hidden', !r));
   if (!r) return null;
   $('shipTotals').innerHTML = BRAND_KEYS.map(k => totalCard(k, r)).join('') + sumCard(r) + returnCard(r.returns);
   $('shipExec').classList.toggle('hidden', r.total == null);
-  $('shipReturn').classList.toggle('hidden', r.returns.total == null && !r.returns.invalid.length);
+  $('shipReturn').classList.toggle('hidden', r.returns.total == null && !(notice.on && r.returns.invalid.length));
   $('shipExec').innerHTML = r.total == null ? '' : execCard(r);
   $('shipTop').innerHTML = BRAND_KEYS.map(k => topCard(k, r)).join('');
   drawProvinces();
@@ -50,8 +50,8 @@ function execCard(r) {
     <td class="shstack"><div style="width:${(p.total / max) * 100}%">${BRAND_KEYS.filter(k => p[k]).map(k => `<i class="${k}" style="flex:${p[k]}" title="${BRANDS[k].label} ${fmtInt(p[k])} ชิ้น"></i>`).join('')}</div></td>
     ${BRAND_KEYS.map(k => `<td class="num ${k}">${cell(k, p[k])}</td>`).join('')}<td class="num sum">${fmtInt(p.total)}</td><td class="num pct">${share(p.total, r.total)}</td><td class="num back">${r.returns.total == null ? '—' : fmtInt(back.get(p.name) || 0)}</td></tr>`).join('');
   return `<div class="tablehead"><div class="withic"><span class="hic red">${ic('target')}</span><h2>สรุปสำหรับผู้บริหาร</h2><p class="sub">คงค้าง ณ ปลายทาง ${fmtInt(r.total)} ชิ้น · ${fmtInt(r.offices.length)} ที่ทำการ${r.returns.total == null ? '' : ` · ต้องส่งคืนอีก ${fmtInt(r.returns.total)} ชิ้น (แยกจากยอดคงค้าง)`}</p></div></div>
-    ${r.invalid.length ? `<p class="shmiss">จำนวนในไฟล์ไม่ถูกต้อง ยอดนี้ยังไม่รวม ${esc(r.invalid.join(', '))}</p>` : ''}
-    ${r.repeated.map(x => `<p class="shmiss dup">${ic('alert')}${esc(groupLabel(x.b))} เหมือนกับ ${esc(groupLabel(x.a))} ทุกที่ทำการ (${fmtInt(x.qty)} ชิ้น) — น่าจะบันทึกไฟล์เดียวกันสองช่อง ยอดอาจถูกนับซ้ำ กรุณาตรวจสอบและอัปโหลดไฟล์ที่ถูกต้อง</p>`).join('')}
+    ${notice.on && r.invalid.length ? `<p class="shmiss">จำนวนในไฟล์ไม่ถูกต้อง ยอดนี้ยังไม่รวม ${esc(r.invalid.join(', '))}</p>` : ''}
+    ${(notice.on ? r.repeated : []).map(x => `<p class="shmiss dup">${ic('alert')}${esc(groupLabel(x.b))} เหมือนกับ ${esc(groupLabel(x.a))} ทุกที่ทำการ (${fmtInt(x.qty)} ชิ้น) — น่าจะบันทึกไฟล์เดียวกันสองช่อง ยอดอาจถูกนับซ้ำ กรุณาตรวจสอบและอัปโหลดไฟล์ที่ถูกต้อง</p>`).join('')}
     <div class="shfacts">${facts}</div>
     <div class="shrankhead"><h3>อันดับ ปจ. ตามจำนวนชิ้นงานคงค้าง</h3><span><i class="shopee"></i>Shopee<i class="tiktok"></i>TikTok</span><div class="tools">${partSizeCtl('shipExec')}</div></div>
     <div class="shscroll"><table class="table shrank"><thead><tr><th class="num">อันดับ</th><th>สังกัด</th><th class="shstack"></th>${BRAND_KEYS.map(k => `<th class="num"><span class="thb">${brandIc(k)}${BRANDS[k].label}</span></th>`).join('')}<th class="num sum">รวม (ชิ้น)</th><th class="num pct">สัดส่วน</th><th class="num">ส่งคืน</th></tr></thead><tbody>${rows}</tbody>
@@ -66,20 +66,20 @@ function drawProvinces() {
 }
 function drawReturns(b) {
   $('shipReturnSub').textContent = b.total == null ? thaiDate(view.date)
-    : `รวม ${fmtInt(b.total)} ชิ้น · ${fmtInt(b.offices.length)} ที่ทำการ · ${BRAND_KEYS.filter(k => b.brands[k].qty != null).map(k => `${BRANDS[k].label} ${fmtInt(b.brands[k].qty)} ชิ้น`).join(' · ')}${b.invalid.length ? ` · จำนวนไม่ถูกต้อง: ${b.invalid.join(', ').replaceAll(' (ต้องส่งคืน)', '')}` : ''}`;
+    : `รวม ${fmtInt(b.total)} ชิ้น · ${fmtInt(b.offices.length)} ที่ทำการ · ${BRAND_KEYS.filter(k => b.brands[k].qty != null).map(k => `${BRANDS[k].label} ${fmtInt(b.brands[k].qty)} ชิ้น`).join(' · ')}${notice.on && b.invalid.length ? ` · จำนวนไม่ถูกต้อง: ${b.invalid.join(', ').replaceAll(' (ต้องส่งคืน)', '')}` : ''}`;
   $('shipReturnBody').innerHTML = b.offices.length
     ? `<ul class="shretlist">${b.offices.map(o => `<li title="${esc(o.code)} · Shopee ${fmtInt(o.shopee)} · TikTok ${fmtInt(o.tiktok)}"><span>${esc(officeName(o))}<small>${esc(o.province)}</small>${ownerTag(o.code)}</span><b>${fmtInt(o.total)}</b></li>`).join('')}</ul>`
-    : `<div class="empty small">${b.total == null ? 'จำนวนในไฟล์ไม่ถูกต้อง กรุณาตรวจสอบไฟล์' : 'ไม่มีชิ้นงานที่ต้องส่งคืน'}</div>`;
+    : `<div class="empty small">${b.total == null ? warn('จำนวนในไฟล์ไม่ถูกต้อง กรุณาตรวจสอบไฟล์', 'ไม่มีข้อมูล') : 'ไม่มีชิ้นงานที่ต้องส่งคืน'}</div>`;
 }
 
 const at = t => `${timeLabel(t, view.date)} น.`;
 function sourceLine(s) {
   if (!s.upload) return '';
   const name = `${s.code}${s.kind ? ' ' + s.kind : ''}`;
-  return `<li><span>${esc(name)}</span>${s.qty == null ? '<b class="miss">จำนวนไม่ถูกต้อง</b>' : `<b>${fmtInt(s.qty)} ชิ้น</b><em>${at(s.upload.dataAt)}</em>`}</li>`;
+  return `<li><span>${esc(name)}</span>${s.qty == null ? warn('<b class="miss">จำนวนไม่ถูกต้อง</b>', '<b>—</b>') : `<b>${fmtInt(s.qty)} ชิ้น</b><em>${at(s.upload.dataAt)}</em>`}</li>`;
 }
 const cardList = items => (items ? `<ul>${items}</ul>` : '');
-const badFiles = list => (list.length ? `<li class="warn" title="${esc(list.join(', '))}">จำนวนไม่ถูกต้อง ${list.length} ไฟล์</li>` : '');
+const badFiles = list => (notice.on && list.length ? `<li class="warn" title="${esc(list.join(', '))}">จำนวนไม่ถูกต้อง ${list.length} ไฟล์</li>` : '');
 function totalCard(k, r) {
   const b = r.brands[k];
   return `<article class="shcard ${k}"><h2>${brandIc(k)}${BRANDS[k].label}</h2><div class="shbig">${b.qty == null ? '—' : fmtInt(b.qty)}<small>ชิ้น</small></div>${cardList(b.sources.map(sourceLine).join(''))}</article>`;

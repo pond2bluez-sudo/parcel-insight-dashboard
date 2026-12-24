@@ -3,7 +3,7 @@
 import { groupLabel, timeLabel, thaiDate, fmtInt, fmtMoney, groupSnapshot, mergeOffices } from './core.mjs';
 import { ic, ownerTag } from './icons.mjs';
 import { OFFICE_NAMES, parentOf } from './offices.mjs';
-import { tc, fsk } from './theme.mjs';
+import { tc, fsk, notice, warn } from './theme.mjs';
 import { fillHeight } from './chart.mjs';
 
 const $ = id => document.getElementById(id);
@@ -50,7 +50,7 @@ export function renderBreakdown({ uploads, category, viewAt, date }) {
   if (show.includes('codChartCard')) renderCombo(); // last: it fills the height its neighbour gives the row
 }
 
-const timeNote = s => `ข้อมูล ณ ${timeLabel(s.dataAt, view.date)} น.${s.invalid.length ? ` · <span class="t-up">จำนวนไม่ถูกต้อง: ${s.invalid.map(groupLabel).join(', ')} — ยอดรวมไม่นับช่วงนี้</span>` : ''}`;
+const timeNote = s => `ข้อมูล ณ ${timeLabel(s.dataAt, view.date)} น.${notice.on && s.invalid.length ? ` · <span class="t-up">จำนวนไม่ถูกต้อง: ${s.invalid.map(groupLabel).join(', ')} — ยอดรวมไม่นับช่วงนี้</span>` : ''}`;
 const emptyCard = (tag, cls, icon, text) => `<div class="bdhead"><span class="bdtag ${cls}">${tag}</span><span class="bdicon ${cls}">${icon}</span></div><div class="empty small">${text}</div>`;
 
 /* ---------- summary cards ---------- */
@@ -59,8 +59,8 @@ function box(cat, g, centered) {
   const zero = g.qty === 0;
   const tone = g.missing || g.invalid ? 'none' : zero ? 'good' : st.tone;
   const label = cat === 'cod' ? st.word : groupLabel(g.group);
-  const val = g.missing ? '—' : g.invalid ? '!' : fmtInt(g.qty);
-  const sub = g.missing ? '<div class="bm">ไม่มีข้อมูล ณ เวลานี้</div>' : g.invalid ? '<div class="bm">จำนวนชิ้นไม่ถูกต้อง</div>'
+  const val = g.missing ? '—' : g.invalid ? warn('!', '—') : fmtInt(g.qty);
+  const sub = g.missing ? '<div class="bm">ไม่มีข้อมูล ณ เวลานี้</div>' : g.invalid ? warn('<div class="bm">จำนวนชิ้นไม่ถูกต้อง</div>')
     : cat === 'cod' && g.amount != null ? `<div class="bm">${fmtMoney(g.amount)} บาท</div>` : '';
   const ok = zero && !g.missing ? '<span class="okbadge">' + ic('check') + 'ดีเยี่ยม คงค้าง 0 ชิ้น!</span>' : '';
   return `<div class="bdbox ${tone}${centered ? ' center' : ''}"><div class="bl">${ic(st.ic, 'gic')}${esc(label)}</div><div class="bv">${val}${g.missing || g.invalid ? '' : '<small>ชิ้น</small>'}</div>${sub}${ok}</div>`;
@@ -168,7 +168,7 @@ function renderDonut() {
   const rows = s.groups.map(g => {
     const st = GROUP_STYLE.return[g.group], p = share(g.qty);
     const bad = g.missing || g.invalid;
-    const v = g.missing ? '<span class="t-none">ไม่มีข้อมูล</span>' : g.invalid ? '<span class="t-up">ไม่ถูกต้อง</span>'
+    const v = g.missing ? '<span class="t-none">ไม่มีข้อมูล</span>' : g.invalid ? warn('<span class="t-up">ไม่ถูกต้อง</span>', '—')
       : `<b class="${CRITICAL.includes(g.group) && g.qty > 0 ? 't-up' : ''}">${fmtInt(g.qty)}</b><small>${pct2(p)}</small>`;
     return `<li style="--c:${st.c}" data-g="${g.group}"><span class="dgi">${ic(st.ic)}</span><span class="dgl">${esc(groupLabel(g.group))}<em>${st.word}</em></span><span class="dbar"><i style="width:${bad || !g.qty ? 0 : Math.max(p, 0.8)}%"></i></span><span class="lv">${v}</span></li>`;
   }).join('');

@@ -1,6 +1,6 @@
 // SVG line chart on a real time scale (minutes), no library.
 import { fmtInt, fmtPct, comparePoints, durationLabel } from './core.mjs';
-import { tc, fsk } from './theme.mjs';
+import { tc, fsk, notice, warn } from './theme.mjs';
 
 const NS = 'http://www.w3.org/2000/svg';
 const el = (name, attrs = {}, parent) => {
@@ -22,7 +22,7 @@ function niceMax(v) {
 
 export function changeText(cmp) {
   if (!cmp) return { cls: 'none', text: 'ยอดเริ่มต้น' };
-  if (!cmp.comparable) return { cls: 'none', text: `เปรียบเทียบไม่ได้ — ${cmp.reason}` };
+  if (!cmp.comparable) return { cls: 'none', text: warn(`เปรียบเทียบไม่ได้ — ${cmp.reason}`, '—') };
   if (cmp.diff === 0) return { cls: 'none', text: 'คงที่' };
   const word = cmp.diff < 0 ? 'ลดลง' : 'เพิ่มขึ้น';
   const pct = cmp.pctChange == null ? 'ไม่คำนวณ % (ฐานเป็นศูนย์)' : `${word} ${fmtPct(Math.abs(cmp.pctChange))}`;
@@ -99,7 +99,7 @@ export function renderLineChart(host, series, { hidden = new Set(), tooltip, emp
     }
     for (const p of s.points) {
       if (p.qty == null) {
-        el('text', { x: X(p.minute), y: H - m.b - 8, 'text-anchor': 'middle', fill: tc('#dc2626', '#ff6b61'), 'font-size': 14, 'font-weight': 800 }, g).textContent = '!';
+        if (notice.on) el('text', { x: X(p.minute), y: H - m.b - 8, 'text-anchor': 'middle', fill: tc('#dc2626', '#ff6b61'), 'font-size': 14, 'font-weight': 800 }, g).textContent = '!';
         continue;
       }
       el('circle', { class: 'pt', 'data-m': p.minute, cx: X(p.minute), cy: Y(p.qty), r: 5, fill: p.complete ? s.color : tc('#fff', '#121b2f'), stroke: s.color, 'stroke-width': 2.5, 'stroke-dasharray': p.complete ? '' : '3 2' }, g);
@@ -125,12 +125,12 @@ export function renderLineChart(host, series, { hidden = new Set(), tooltip, emp
       if (i < 0) continue;
       const p = s.points[i], prev = s.points[i - 1];
       html += `<div class="tt-row"><i style="--c:${s.color}"></i>${esc(s.label)}<b>${p.qty == null ? 'ไม่มียอด' : fmtInt(p.qty) + ' ชิ้น'}</b></div>`;
-      if (p.qty == null) html += `<div class="tt-sub tt-up">${esc(p.invalidReasons.join(' · '))}</div>`;
+      if (p.qty == null) html += notice.on ? `<div class="tt-sub tt-up">${esc(p.invalidReasons.join(' · '))}</div>` : '';
       else {
         const cmp = prev ? comparePoints(p, prev) : null;
         const c = changeText(cmp);
         html += `<div class="tt-sub tt-${c.cls}">${prev ? `เทียบ ${esc(prev.label)} (${durationLabel(cmp.minutes)}): ` : ''}${esc(c.text)}</div>`;
-        if (!p.complete && p.missing.length) html += `<div class="tt-sub">รอบนี้ไม่มีข้อมูล ${esc(p.missingLabels)}</div>`;
+        if (notice.on && !p.complete && p.missing.length) html += `<div class="tt-sub">รอบนี้ไม่มีข้อมูล ${esc(p.missingLabels)}</div>`;
       }
     }
     tooltip.innerHTML = `<div class="tt-time">เวลา ${esc(clock(best))} น.</div>${html}`;

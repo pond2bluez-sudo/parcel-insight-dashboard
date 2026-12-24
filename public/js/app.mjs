@@ -7,7 +7,7 @@ import { renderLineChart, changeText } from './chart.mjs';
 import { renderBreakdown, initBreakdown } from './breakdown.mjs';
 import { ic, brandIc, ownerTag, hydrateIcons } from './icons.mjs';
 import { OFFICE_NAMES, parentOf } from './offices.mjs';
-import { initTheme, initFontSize, initNav, initPrint, isDark } from './theme.mjs';
+import { initTheme, initFontSize, initNav, initPrint, isDark, notice, warn } from './theme.mjs';
 import { initCapture } from './capture.mjs';
 import { checkFile, duplicatePairs } from './checks.mjs';
 import { renderShippers, renderSlots, initShippers } from './shippers.mjs';
@@ -84,15 +84,14 @@ async function load() {
   try {
     const data = await api('day?date=' + encodeURIComponent(state.date));
     if (ticket !== state.loading) return;
-    state.uploads = data.uploads || []; state.shipLast = null;
+    state.uploads = data.uploads || []; state.shipLast = null; state.loadError = '';
     render();
     if (!state.uploads.some(u => u.category === 'movement')) findShipLast(ticket);
     if (state.admin) { up.dayCache.clear(); refreshTimeChips(); refreshQueue(); }
   } catch (e) {
     if (ticket !== state.loading) return;
-    state.uploads = []; state.shipLast = null;
+    state.uploads = []; state.shipLast = null; state.loadError = 'โหลดข้อมูลไม่สำเร็จ: ' + e.message;
     render();
-    $('statusLine').textContent = 'โหลดข้อมูลไม่สำเร็จ: ' + e.message;
   }
 }
 
@@ -144,7 +143,7 @@ function render() {
   renderSets();
   const n = state.category === 'movement' ? shownUploads().filter(u => u.category === 'movement').length : scope().length; // includes sets to send back
   const shipSets = state.category === 'all' ? state.uploads.length - n : 0;
-  $('statusLine').textContent = n
+  $('statusLine').textContent = state.loadError ? state.loadError : n
     ? `${thaiDate(shownDate())} · ${n} ชุดข้อมูล · ${points.length} ช่วงเวลา${shipSets ? ` · Shopee/TikTok ${shipSets} ชุด` : ''}`
     : `ไม่มีข้อมูล${state.category === 'all' ? (shipSets ? ' COD / Return' : '') : ' ' + TITLES[state.category]}${state.group ? ' ' + groupLabel(state.group) : ''} ในวันที่ ${thaiDate(state.date)}${shipSets ? ` · Shopee/TikTok ${shipSets} ชุด` : ''}`;
 }
@@ -167,7 +166,7 @@ function renderSelectors(points) {
   const opts = (sel, value, list, first) => {
     sel.replaceChildren();
     if (first) sel.add(new Option(first, ''));
-    list.forEach(p => sel.add(new Option(`${p.label} น.${p.qty == null ? ' (จำนวนไม่ถูกต้อง)' : ''}`, p.dataAt)));
+    list.forEach(p => sel.add(new Option(`${p.label} น.${p.qty == null ? warn(' (จำนวนไม่ถูกต้อง)') : ''}`, p.dataAt)));
     sel.value = value;
     sel.disabled = !list.length;
   };
@@ -191,26 +190,26 @@ function renderKpis(points) {
     cards.push(kpi('จำนวนชิ้นงานเริ่มต้น', `${fmtInt(s.first.qty)}<small>ชิ้น</small>`, `เวลา ${s.first.label} น.`, '', ic('play'), 'navy'));
     cards.push(kpi('จำนวนชิ้นงานล่าสุด', `${fmtInt(s.last.qty)}<small>ชิ้น</small>`, `เวลา ${s.last.label} น.${isCod && s.last.amount != null ? ` · เงินค้างส่ง ${fmtMoney(s.last.amount)} บาท` : ''}`, '', ic('target'), 'hero'));
   } else {
-    cards.push(kpi('จำนวนชิ้นงานเริ่มต้น', '—', 'ยังไม่มีช่วงที่ข้อมูลครบ', 'none', ic('play')));
-    cards.push(kpi('จำนวนชิ้นงานล่าสุด', '—', 'ยังไม่มีช่วงที่ข้อมูลครบ', 'none', ic('target')));
+    cards.push(kpi('จำนวนชิ้นงานเริ่มต้น', '—', warn('ยังไม่มีช่วงที่ข้อมูลครบ', '—'), 'none', ic('play')));
+    cards.push(kpi('จำนวนชิ้นงานล่าสุด', '—', warn('ยังไม่มีช่วงที่ข้อมูลครบ', '—'), 'none', ic('target')));
   }
   const c = s.cmp;
   if (c && c.comparable) {
     const cls = trendCls(c.diff);
     const word = c.diff > 0 ? 'เพิ่มขึ้นสะสม' : 'ลดลงสะสม';
     cards.push(kpi(`จำนวนชิ้นงาน${word}`, `${arw(cls)}${fmtInt(Math.abs(c.diff))}<small>ชิ้น</small>`, `${s.first.label} → ${s.last.label} น. · ${trendWord(c.diff)}`, cls, ic(cls === 'down' ? 'down' : cls === 'up' ? 'up' : 'flat'), cls));
-    cards.push(kpi(`เปอร์เซ็นต์${word}`, c.pctDecrease == null ? '—' : `${arw(cls)}${fmtPct(Math.abs(c.pctDecrease))}`, c.pctDecrease == null ? c.reason : (c.diff > 0 ? 'สูตร (ล่าสุด − เริ่มต้น) ÷ เริ่มต้น × 100' : 'สูตร (เริ่มต้น − ล่าสุด) ÷ เริ่มต้น × 100'), c.pctDecrease == null ? 'none' : cls, ic('percent'), c.pctDecrease == null ? 'navy' : cls));
+    cards.push(kpi(`เปอร์เซ็นต์${word}`, c.pctDecrease == null ? '—' : `${arw(cls)}${fmtPct(Math.abs(c.pctDecrease))}`, c.pctDecrease == null ? warn(c.reason, '—') : (c.diff > 0 ? 'สูตร (ล่าสุด − เริ่มต้น) ÷ เริ่มต้น × 100' : 'สูตร (เริ่มต้น − ล่าสุด) ÷ เริ่มต้น × 100'), c.pctDecrease == null ? 'none' : cls, ic('percent'), c.pctDecrease == null ? 'navy' : cls));
   } else {
     const why = c ? c.reason : (s.note || 'ต้องมีอย่างน้อย 2 ช่วงที่ข้อมูลครบ');
-    cards.push(kpi('จำนวนชิ้นงานลดลงสะสม', '—', esc(why), 'none', ic('down')));
-    cards.push(kpi('เปอร์เซ็นต์ลดลงสะสม', '—', 'เปรียบเทียบไม่ได้', 'none', ic('percent')));
+    cards.push(kpi('จำนวนชิ้นงานลดลงสะสม', '—', warn(esc(why), '—'), 'none', ic('down')));
+    cards.push(kpi('เปอร์เซ็นต์ลดลงสะสม', '—', warn('เปรียบเทียบไม่ได้', '—'), 'none', ic('percent')));
   }
   cards.push(kpi('ชุดข้อมูลที่อัปโหลด', `${fmtInt(s.uploadsCount)}<small>ชุด</small>`, `${s.pointsCount} ช่วงเวลา · ${thaiDate(shownDate(), true)}`, '', ic('upload'), 'gold'));
   cards.push(kpi('เวลาอัปเดตล่าสุด', s.latest ? `${s.latest.label}<small>น.</small>` : '—', latestUploaded ? `บันทึกเข้าระบบ ${bkkTime(latestUploaded).time} น.` : 'ยังไม่มีการอัปโหลด', s.latest ? '' : 'none', ic('clock'), 'blue'));
   $('kpis').innerHTML = cards.join('');
   const parts = [];
   if (s.first && s.last) parts.push(`ช่วงเปรียบเทียบ <b>${s.first.label} น. → ${s.last.label} น.</b> (${durationLabel(c ? c.minutes : 0)})`);
-  if (s.note) parts.push(esc(s.note));
+  if (s.note && notice.on) parts.push(esc(s.note));
   $('kpiNote').innerHTML = parts.join(' · ');
 }
 
@@ -240,13 +239,13 @@ function renderChart() {
     return b;
   }));
   state.lastSeries = series;
-  renderLineChart($('lineChart'), series, { hidden: state.hidden, tooltip: $('tooltip'), emptyText: `ยังไม่มีชุดข้อมูลในวันที่ ${thaiDate(state.date)} — ระบบไม่สร้างข้อมูลสมมติในเวลาที่ไม่มีไฟล์` });
-  $('chartSub').textContent = 'จุดทึบ = ข้อมูลครบ · จุดโปร่ง = รอบที่บางหมวด/ช่วงวันไม่มีข้อมูล · เส้นประ = เปรียบเทียบไม่ได้ · ! = จำนวนชิ้นไม่ถูกต้อง';
+  renderLineChart($('lineChart'), series, { hidden: state.hidden, tooltip: $('tooltip'), emptyText: `ยังไม่มีชุดข้อมูลในวันที่ ${thaiDate(state.date)}${warn(' — ระบบไม่สร้างข้อมูลสมมติในเวลาที่ไม่มีไฟล์')}` });
+  $('chartSub').textContent = warn('จุดทึบ = ข้อมูลครบ · จุดโปร่ง = รอบที่บางหมวด/ช่วงวันไม่มีข้อมูล · เส้นประ = เปรียบเทียบไม่ได้ · ! = จำนวนชิ้นไม่ถูกต้อง', 'แกนเวลาใช้ระยะห่างจริงระหว่างการอัปโหลด');
 }
 
 function cmpCells(cmp) {
   if (!cmp) return ['—', '—', '—', '—', '<span class="pill none">—</span>'];
-  if (!cmp.comparable) return [durationLabel(cmp.minutes), '—', '—', '—', '<span class="pill none">เปรียบเทียบไม่ได้</span>'];
+  if (!cmp.comparable) return [durationLabel(cmp.minutes), '—', '—', '—', `<span class="pill none">${warn('เปรียบเทียบไม่ได้', '—')}</span>`];
   const cls = trendCls(cmp.diff);
   const diff = cmp.diff === 0 ? '0' : `${cmp.diff < 0 ? 'ลดลง' : 'เพิ่มขึ้น'} ${fmtInt(Math.abs(cmp.diff))}`;
   const pct = cmp.pctChange == null ? '<span class="t-none">ไม่คำนวณ (ฐาน 0)</span>'
@@ -278,7 +277,7 @@ function renderTrend(rows) {
     const sets = r.point.uploads.map(u => comboLabel(comboOf(u))).join(', ');
     return { text: `${r.point.label} ${note} ${sets}`.toLowerCase(), html: `<tr>
       <td class="num"><span class="seq">${r.seq}</span></td><td class="strong">${esc(r.point.label)} น.</td>
-      <td class="num qty">${r.point.qty == null ? '<span class="t-up">ไม่ถูกต้อง</span>' : fmtInt(r.point.qty)}</td>
+      <td class="num qty">${r.point.qty == null ? warn('<span class="t-up">ไม่ถูกต้อง</span>', '—') : fmtInt(r.point.qty)}</td>
       <td>${r.base ? esc(r.base.label) + ' น.' : '—'}</td><td>${dur}</td><td class="num">${diff}</td><td class="num">${pct}</td><td class="num">${rate}</td><td>${trend}</td>${noted ? `
       <td class="wrap">${esc(note) || '<span class="t-none">—</span>'}</td>` : ''}</tr>` };
   }).filter(r => !q || r.text.includes(q));
@@ -303,26 +302,26 @@ function renderOffices(points, rows) {
   const p = row.point;
   const result = officeComparison(p, row.base, row.cmp);
   const baseText = row.base ? `เทียบ ${row.base.label} น.` : 'ไม่มีช่วงเปรียบเทียบ';
-  const sub = `${scopeText} · เวลา ${p.label} น. · ${baseText}${row.cmp && !row.cmp.comparable ? ' (เปรียบเทียบไม่ได้)' : ''}`;
+  const sub = `${scopeText} · เวลา ${p.label} น. · ${baseText}${row.cmp && !row.cmp.comparable ? warn(' (เปรียบเทียบไม่ได้)') : ''}`;
   $('topSub').textContent = sub;
-  $('officeSub').textContent = sub + (p.qty == null ? ' · จำนวนชิ้นไม่ถูกต้อง ไม่จัดอันดับ' : '');
+  $('officeSub').textContent = sub + (p.qty == null ? warn(' · จำนวนชิ้นไม่ถูกต้อง ไม่จัดอันดับ') : '');
   const top = result.rows.slice(0, 10), max = Math.max(1, ...top.map(r => r.qty));
   const changeCell = r => {
     if (r.status === 'new') return '<small class="t-none">ใหม่ (ไม่พบในช่วงก่อน)</small>';
     if (r.status === 'nobase') return '<small class="t-none">ยอดเริ่มต้น</small>';
-    if (r.status === 'incomparable') return '<small class="t-none">เปรียบเทียบไม่ได้</small>';
+    if (r.status === 'incomparable') return warn('<small class="t-none">เปรียบเทียบไม่ได้</small>');
     if (r.diff === 0) return '<small class="t-flat">คงที่</small>';
     return chip(trendCls(r.diff), `${fmtInt(Math.abs(r.diff))}${r.pct == null ? '' : ` · ${fmtPct(Math.abs(r.pct))}`}`);
   };
   $('topChart').innerHTML = top.length ? top.map(r => `<div class="bar"><div class="rk">${r.rank}</div>
     <div><div class="nm"><small>${esc(r.code)}</small>${esc(r.name || OFFICE_NAMES.get(r.code))}${ownerTag(r.code)}</div><div class="track"><div class="fill" style="width:${(r.qty / max) * 100}%"></div></div></div>
-    <div class="val">${fmtInt(r.qty)}${changeCell(r)}</div></div>`).join('') : `<div class="empty">${p.qty == null ? 'จำนวนชิ้นของช่วงนี้ไม่ถูกต้อง จึงไม่จัดอันดับ' : 'ไม่มีรายการที่ทำการ'}</div>`;
-  $('goneNote').textContent = result.gone.length ? `มี ${result.gone.length} ที่ทำการที่พบใน ${row.base.label} น. แต่ไม่พบในชุดข้อมูล ${p.label} น. (แสดงในตารางด้านล่าง ไม่ถือเป็นศูนย์)` : '';
+    <div class="val">${fmtInt(r.qty)}${changeCell(r)}</div></div>`).join('') : `<div class="empty">${p.qty == null ? warn('จำนวนชิ้นของช่วงนี้ไม่ถูกต้อง จึงไม่จัดอันดับ', 'ไม่มีข้อมูล') : 'ไม่มีรายการที่ทำการ'}</div>`;
+  $('goneNote').textContent = notice.on && result.gone.length ? `มี ${result.gone.length} ที่ทำการที่พบใน ${row.base.label} น. แต่ไม่พบในชุดข้อมูล ${p.label} น. (แสดงในตารางด้านล่าง ไม่ถือเป็นศูนย์)` : '';
   const isCod = state.category === 'cod';
   const statusPill = r => ({
     down: '<span class="pill down">ลดลง</span>', up: '<span class="pill up">เพิ่มขึ้น</span>', flat: '<span class="pill flat">คงที่</span>',
     new: '<span class="pill info">ไม่พบในช่วงก่อนหน้า</span>', nobase: '<span class="pill none">ไม่มีช่วงเทียบ</span>',
-    incomparable: '<span class="pill none">เปรียบเทียบไม่ได้</span>', gone: '<span class="pill warn">ไม่พบในชุดข้อมูลนี้</span>'
+    incomparable: `<span class="pill none">${warn('เปรียบเทียบไม่ได้', '—')}</span>`, gone: '<span class="pill warn">ไม่พบในชุดข้อมูลนี้</span>'
   }[r.status] || '');
   const all = [...result.rows, ...result.gone];
   state.officeRows = all;
@@ -386,7 +385,7 @@ function renderOfficeOverview() {
   const tile = (cls, label, value, unit, note) => '<div class="ostile ' + cls + '"><span>' + (cls === 'shopee' || cls === 'tiktok' ? brandIc(cls) : '<i class="oic">' + ic(TILE_IC[cls]) + '</i>') + label + '</span><b>' + value + '<small>' + unit + '</small></b><em>' + note + '</em></div>';
   $('officeSummary').classList.remove('hidden');
   $('officeSummary').innerHTML =
-    tile('cod', 'COD ค้างส่งเงิน · ชิ้นงานทั้งหมด', v.cod && v.cod.qty != null ? fmtInt(v.cod.qty) : '—', 'ชิ้น', 'ข้อมูล ณ ' + at(v.cod) + (v.cod?.invalid.length ? ' · จำนวนไม่ถูกต้อง ' + v.cod.invalid.map(groupLabel).join(', ') : '')) +
+    tile('cod', 'COD ค้างส่งเงิน · ชิ้นงานทั้งหมด', v.cod && v.cod.qty != null ? fmtInt(v.cod.qty) : '—', 'ชิ้น', 'ข้อมูล ณ ' + at(v.cod) + (notice.on && v.cod?.invalid.length ? ' · จำนวนไม่ถูกต้อง ' + v.cod.invalid.map(groupLabel).join(', ') : '')) +
     tile('money', 'COD จำนวนเงินค้างส่งทั้งหมด', v.cod && v.cod.amount != null ? fmtMoney(v.cod.amount) : '—', 'บาท', 'รวมทุกช่วงวันที่มีข้อมูล') +
     tile('ret', 'Return Minder · ชิ้นงานทั้งหมด', v.ret && v.ret.qty != null ? fmtInt(v.ret.qty) : '—', 'ชิ้น', 'ข้อมูล ณ ' + at(v.ret) + (v.ret ? ' · วิกฤต 8-15 วัน ' + fmtInt(v.ret.crit) + ' ชิ้น' : '')) +
     (v.ship ? ['shopee', 'tiktok'].map(k => tile(k, (k === 'shopee' ? 'Shopee' : 'TikTok') + ' · ชิ้นงานคงค้าง', v.ship[k] == null ? '—' : fmtInt(v.ship[k]), 'ชิ้น', v.ship[k] == null ? 'ไม่มีข้อมูล' : 'ข้อมูล ณ ' + at(v.ship))).join('') : '') +
@@ -419,7 +418,7 @@ function renderExec() {
   const trendOf = cat => {
     const pts = buildPoints(scopeUploads(state.uploads, { category: cat, group: '' }), state.date).filter(p => !at || p.dataAt <= at);
     const s = daySummary(pts), c = s.cmp;
-    if (!c || !c.comparable) return '<span class="t-none">ยังเทียบไม่ได้' + (c && c.reason ? ' (' + esc(c.reason) + ')' : pts.length < 2 ? ' (มีข้อมูลช่วงเดียว)' : '') + '</span>';
+    if (!c || !c.comparable) return warn('<span class="t-none">ยังเทียบไม่ได้' + (c && c.reason ? ' (' + esc(c.reason) + ')' : pts.length < 2 ? ' (มีข้อมูลช่วงเดียว)' : '') + '</span>');
     const cls = trendCls(c.diff);
     return chip(cls, (c.diff < 0 ? 'ลดลง ' : c.diff > 0 ? 'เพิ่มขึ้น ' : 'คงที่ ') + fmtInt(Math.abs(c.diff)) + ' ชิ้น' + (c.pctDecrease == null ? '' : ' (' + fmtPct(Math.abs(c.pctDecrease)) + ')')) + ' ตั้งแต่ ' + s.first.label + ' น.';
   };
@@ -439,7 +438,7 @@ function renderExec() {
   const topCod = v.rows.filter(r => r.codAmount).sort((a, b) => b.codAmount - a.codAmount)[0];
   const topCrit = v.rows.filter(r => r.retCrit).sort((a, b) => b.retCrit - a.retCrit)[0];
   const item = (cls, icon, label, big, lines) => '<div class="execitem ' + cls + '"><div class="eicon">' + icon + '</div><div class="ebody"><div class="elabel">' + label + '</div><div class="ebig">' + big + '</div>' + lines.filter(Boolean).map(l => '<div class="eline">' + l + '</div>').join('') + '</div></div>';
-  const miss = s => (s && s.invalid.length ? '<span class="t-up">จำนวนไม่ถูกต้อง: ' + esc(s.invalid.map(groupLabel).join(', ')) + '</span>' : ''); // a day range without a file is normal and not a warning
+  const miss = s => (notice.on && s && s.invalid.length ? '<span class="t-up">จำนวนไม่ถูกต้อง: ' + esc(s.invalid.map(groupLabel).join(', ')) + '</span>' : ''); // a day range without a file is normal and not a warning
   $('execGrid').innerHTML = [
     item('cod', ic('cash'), 'COD ค้างส่งเงิน', cod && cod.totalQty != null ? fmtInt(cod.totalQty) + ' <small>ชิ้น</small>' : '<span class="t-none">ไม่มีข้อมูล</span>',
       cod ? [cod.totalAmount == null ? '' : '<span class="ecap">เงินค้างส่ง</span><b class="money">' + fmtMoney(cod.totalAmount) + '</b> <small>บาท</small>', trendOf('cod'), cod5 && !cod5.missing ? 'ค้างส่ง 5 วัน: ' + (cod5.qty > 0 ? '<b class="t-up">' + fmtInt(cod5.qty) + ' ชิ้น</b>' : '<b class="t-down">0 ชิ้น ✓</b>') : '', miss(cod)] : []),
@@ -545,11 +544,13 @@ function initPurge() {
 
 /* ---------- admin & upload ---------- */
 async function checkSession() {
+  const before = state.admin;
   try { state.admin = !!(await api('session')).admin; } catch { state.admin = false; }
+  notice.on = state.admin;
   $('adminBtn').textContent = state.admin ? 'ออกจากระบบ' : 'เข้าสู่ระบบผู้ดูแล';
   $('uploadPanel').classList.toggle('hidden', !state.admin);
-  renderSets();
-  if (state.trendRows) renderTrend(state.trendRows);
+  $('footNote').classList.toggle('hidden', !state.admin);
+  if (state.admin !== before && state.trendRows) render(); // before the first load there is nothing to draw again
   if (state.admin) { refreshTimeChips(); refreshQueue(); refreshStorage(); }
 }
 function initLogin() {
@@ -917,7 +918,7 @@ function init() {
     ['ครั้งที่', 'เวลาอัปโหลด', 'จำนวนชิ้นงาน', 'เวลาเปรียบเทียบ', 'ระยะเวลา(นาที)', 'ผลต่างจำนวนชิ้น', 'เปอร์เซ็นต์เปลี่ยนแปลง', 'อัตราลดลงต่อชั่วโมง', 'แนวโน้ม', ...(state.admin ? ['หมายเหตุ'] : [])],
     ...(state.trendRows || []).map(r => [r.seq, r.point.label, r.point.qty ?? '', r.base?.label ?? '', r.cmp?.minutes ?? '', r.cmp?.comparable ? r.cmp.diff : '',
       r.cmp?.comparable && r.cmp.pctChange != null ? r.cmp.pctChange.toFixed(2) : '', r.cmp?.comparable && r.cmp.ratePerHour != null ? r.cmp.ratePerHour.toFixed(2) : '',
-      r.cmp ? (r.cmp.comparable ? trendWord(r.cmp.diff) : 'เปรียบเทียบไม่ได้') : '', ...(state.admin ? [trendNote(r)] : [])])
+      r.cmp ? (r.cmp.comparable ? trendWord(r.cmp.diff) : warn('เปรียบเทียบไม่ได้')) : '', ...(state.admin ? [trendNote(r)] : [])])
   ]);
   $('officeCsv').onclick = () => state.category === 'all' ? csvDownload('offices-overview-' + state.date + '.csv', [
     ['อันดับ', 'รหัสที่ทำการ', 'ชื่อที่ทำการ', 'COD (ชิ้น)', 'COD เงินค้างส่ง (บาท)', 'Return (ชิ้น)', 'Return วิกฤต 8-15 วัน (ชิ้น)', 'รวม COD + Return (ชิ้น)', 'Shopee (ชิ้น)', 'TikTok (ชิ้น)', 'Movement เดิม (ชิ้น)', 'ปณ.ควบคุมดูแล'],
