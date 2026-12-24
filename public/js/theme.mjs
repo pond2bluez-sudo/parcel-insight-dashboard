@@ -45,6 +45,37 @@ export function initFontSize({ minus, plus, label }, onChange) {
   minus.onclick = () => step(-1); plus.onclick = () => step(1);
   paint();
 }
+// Side menu: full, or icons only. On a wide screen the choice is kept; on a narrow one the full menu lies over the page until it is used.
+const NAV_KEY = 'qms-nav';
+export function initNav({ side, button, scrim }, onWidth) {
+  const narrow = window.matchMedia('(max-width: 1080px)');
+  const start = () => { if (narrow.matches) return 'mini'; try { return localStorage.getItem(NAV_KEY) === 'mini' ? 'mini' : 'full'; } catch { return 'full'; } };
+  const paint = to => {
+    const mini = to === 'mini', word = mini ? 'ขยายเมนู' : 'ย่อเมนู';
+    root.dataset.nav = to;
+    button.title = word; button.setAttribute('aria-label', word); button.setAttribute('aria-expanded', String(!mini));
+    side.querySelectorAll('.nav').forEach(b => { if (mini) b.title = b.lastElementChild.textContent; else b.removeAttribute('title'); });
+  };
+  const close = () => { if (narrow.matches && root.dataset.nav === 'full') paint('mini'); };
+  button.onclick = () => {
+    const to = root.dataset.nav === 'mini' ? 'full' : 'mini';
+    paint(to);
+    if (narrow.matches) return; // the page keeps its width
+    try { localStorage.setItem(NAV_KEY, to); } catch { /* still applies for this visit */ }
+  };
+  scrim.onclick = close;
+  side.querySelectorAll('.nav').forEach(b => b.addEventListener('click', close));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  narrow.addEventListener('change', () => paint(start()));
+  paint(start());
+  // Charts are drawn for the width they have, so they are drawn again once the page has settled at another width (a scroll bar is not one).
+  const page = side.parentElement.querySelector('.main');
+  let drawn = page.clientWidth, timer;
+  new ResizeObserver(() => {
+    clearTimeout(timer);
+    if (Math.abs(page.clientWidth - drawn) > 20) timer = setTimeout(() => { drawn = page.clientWidth; onWidth(); }, 120);
+  }).observe(page);
+}
 // Text size of one part of the page. CSS reads --z on the section, on top of the site-wide size.
 const PART_KEY = 'qms-partfs', PART_STEPS = [.85, 1, 1.15, 1.3, 1.5];
 let partNames = {}, partSizes = {};

@@ -7,7 +7,7 @@ import { renderLineChart, changeText } from './chart.mjs';
 import { renderBreakdown, initBreakdown } from './breakdown.mjs';
 import { ic, brandIc, ownerTag, hydrateIcons } from './icons.mjs';
 import { OFFICE_NAMES, parentOf } from './offices.mjs';
-import { initTheme, initFontSize, initPrint, isDark } from './theme.mjs';
+import { initTheme, initFontSize, initNav, initPrint, isDark } from './theme.mjs';
 import { initCapture } from './capture.mjs';
 import { checkFile, duplicatePairs } from './checks.mjs';
 import { renderShippers, renderSlots, initShippers } from './shippers.mjs';
@@ -866,6 +866,7 @@ function init() {
   themeLabel();
   $('themeBtn').onclick = toggleTheme;
   initFontSize({ minus: $('fsMinus'), plus: $('fsPlus'), label: $('fsLabel') }, () => render());
+  initNav({ side: $('sidebar'), button: $('navToggle'), scrim: $('navScrim') }, () => render());
   initPrint(() => render());
   initBreakdown(csvDownload);
   initShippers({ csvDownload, addFiles });

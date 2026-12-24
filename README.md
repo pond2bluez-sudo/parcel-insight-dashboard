@@ -19,7 +19,7 @@
 | `public/js/app.mjs` · `public/js/chart.mjs` | หน้าจอแดชบอร์ด, กราฟเส้นตามเวลาจริง, Top 10, ตาราง, หน้านำเข้า |
 | `public/js/shippers.mjs` | หน้า Shopee / TikTok: ยอดรวม, Top 10, สรุปตาม ปจ. และช่องอัปโหลดประจำวัน |
 | `public/js/checks.mjs` | ตรวจไฟล์ก่อนบันทึก: ข้อมูลซ้ำ, ผิดประเภท/ช่อง, วันที่และเวลา, รหัสนอกเขต 5, แถวไม่ครบ |
-| `public/css/app.css` | ธีม Navy / Indigo / Teal, Manrope + IBM Plex Sans Thai, responsive |
+| `public/css/app.css` | ธีม Navy / Indigo / Teal, Manrope + IBM Plex Sans Thai, responsive · เมนูซ้ายย่อเหลือไอคอนได้ (จำค่าในเบราว์เซอร์, จอแคบเปิดทับหน้า) |
 | `tests/` | ทดสอบสูตรและ API (`node --test`) |
 | `dev/` | รัน Worker ในเครื่องด้วย SQLite แทน D1 (สำหรับทดสอบเท่านั้น) |
 

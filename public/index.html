@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0b1530">
 <meta name="color-scheme" content="light dark">
-<script>try{var t=localStorage.getItem('qms-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t;document.documentElement.dataset.fs=localStorage.getItem('qms-fs')||'md';}catch(e){}</script>
+<script>try{var t=localStorage.getItem('qms-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t;document.documentElement.dataset.fs=localStorage.getItem('qms-fs')||'md';}catch(e){}document.documentElement.dataset.nav='full';try{if(innerWidth<=1080||localStorage.getItem('qms-nav')==='mini')document.documentElement.dataset.nav='mini';}catch(e){}</script>
 <title>QMS COD &amp; RETURN REMINDER ปข.5 | ส่วนบริการหลังการขายและคุณภาพ ปข.5</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,7 +16,8 @@
 </head>
 <body>
 <div class="layout">
-  <aside class="sidebar" aria-label="เมนูหลัก">
+  <aside class="sidebar" id="sidebar" aria-label="เมนูหลัก">
+    <button class="navtoggle" id="navToggle" type="button" aria-controls="sidebar" aria-expanded="true" aria-label="ย่อเมนู" title="ย่อเมนู"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
     <div class="brand"><div class="mark">Q</div><div><div class="brandname">QMS COD &amp; RETURN REMINDER ปข.5</div><div class="brandsub">ส่วนบริการหลังการขายและคุณภาพ ปข.5</div></div></div>
     <div class="sidetitle">รายงาน</div>
     <nav class="navlist" id="sideNav">
@@ -33,6 +34,7 @@
       <p class="copy">© Copyright Nawaphat Pansrupworrachot</p>
     </div>
   </aside>
+  <div class="navscrim" id="navScrim"></div>
 
   <main class="main">
     <div class="printhead" id="printHead"></div>

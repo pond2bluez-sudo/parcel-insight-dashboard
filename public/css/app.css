@@ -368,12 +368,6 @@ button, input, select { font: inherit; color: inherit; }
 @media (max-width: 1280px) { .execgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1080px) {
   .bdgrid { grid-template-columns: minmax(0, 1fr); }
-  .layout { grid-template-columns: 84px minmax(0, 1fr); }
-  .sidebar { padding: 20px 10px; align-items: center; }
-  .brand { padding: 0 0 20px; } .brand > div:last-child, .sidetitle, .nav span:last-child, .sideinfo p, .clockdate, .clocklabel { display: none; }
-  .nav { justify-content: center; padding: 10px; } .navicon { width: 36px; height: 36px; }
-  .clock { font-size: calc(16px * var(--fsn)); text-align: center; }
-  .sideinfo { padding: 12px 0 0; }
   .grid2 { grid-template-columns: 1fr; }
   .formgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .status { margin-left: 0; max-width: none; width: 100%; }
@@ -926,3 +920,31 @@ html:is([data-fs="xl"], [data-fs="xxl"]) .shcards { grid-template-columns: repea
 /* ---------- the chosen day has no Shopee / TikTok files yet: the report shown is an earlier one ---------- */
 .shnote { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; padding: 11px 16px; border: 1px solid var(--post-red); border-radius: 12px; background: var(--card); color: var(--ink); font-size: calc(14.5px * var(--fs)); font-weight: 600; }
 .shnote.hidden { display: none; } .shnote .ic { flex: none; width: 20px; height: 20px; color: var(--post-red); } .shnote b { font-weight: 800; }
+/* ---------- side menu: full or icons only (data-nav on <html>, chosen by the user; narrow screens start with icons and open it over the page) ---------- */
+.sidebar { z-index: 5; } .main { grid-column: 2; }
+.nav, .brand { overflow: hidden; } .nav span:last-child { white-space: nowrap; }
+.navtoggle { position: absolute; z-index: 1; top: 31px; right: -16px; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 2px solid #fff; border-radius: 50%; background: var(--post-red); color: #fff; cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, .3); }
+.navtoggle::before { content: ""; position: absolute; inset: -8px; } /* easier to hit */
+.navtoggle svg { width: 15px; height: 15px; } .navtoggle:hover { background: var(--post-red-dark); }
+.navtoggle:focus-visible, .nav:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+[data-theme="dark"] .navtoggle { border-color: #0b1631; }
+[data-nav="mini"] .navtoggle svg { transform: rotate(180deg); }
+[data-nav="mini"] .layout { grid-template-columns: 84px minmax(0, 1fr); }
+[data-nav="mini"] .sidebar { padding: 20px 10px; align-items: center; }
+[data-nav="mini"] .brand { padding: 0 0 20px; overflow: visible; }
+[data-nav="mini"] :is(.brand > div:last-child, .sidetitle, .nav span:last-child, .sideinfo p, .clockdate, .clocklabel) { display: none; }
+[data-nav="mini"] .nav { justify-content: center; padding: 10px; } [data-nav="mini"] .navicon { width: 36px; height: 36px; }
+[data-nav="mini"] .clock { font-size: calc(16px * var(--fsn)); text-align: center; }
+[data-nav="mini"] .sideinfo { padding: 12px 0 0; }
+.navscrim { display: none; }
+@media (min-width: 721px) and (max-width: 1080px) {
+  .layout { grid-template-columns: 84px minmax(0, 1fr); }
+  [data-nav="full"] .sidebar { position: fixed; z-index: 25; left: 0; width: 264px; box-shadow: var(--shadow-lg); }
+  [data-nav="full"] .navscrim { display: block; position: fixed; z-index: 24; inset: 0; background: rgba(6, 12, 26, .5); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .layout { transition: grid-template-columns .2s ease; } .navtoggle svg { transition: transform .2s ease; }
+  @media (min-width: 721px) and (max-width: 1080px) { [data-nav="full"] .sidebar { animation: navin .2s ease; } }
+}
+@keyframes navin { from { transform: translateX(-180px); } }
+@media print { .navscrim { display: none !important; } }
