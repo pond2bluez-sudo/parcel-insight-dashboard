@@ -47,3 +47,20 @@ CREATE TABLE IF NOT EXISTS report_uploads (
   UNIQUE(category, aging_group, report_date, data_at)
 );
 CREATE INDEX IF NOT EXISTS idx_report_uploads_date ON report_uploads(report_date, data_at);
+
+-- How the rounds of the Chrome extension went, one row per computer and round (words only, no report data). Kept for 31 days.
+CREATE TABLE IF NOT EXISTS auto_rounds (
+  machine_id TEXT NOT NULL,                      -- random id made by the extension
+  round_at TEXT NOT NULL,                        -- YYYY-MM-DDTHH:MM (Asia/Bangkok)
+  started_by TEXT NOT NULL,                      -- timer | user
+  machine TEXT NOT NULL DEFAULT '',              -- the name given to the computer in the extension
+  version TEXT NOT NULL DEFAULT '',
+  site TEXT NOT NULL DEFAULT '',
+  level TEXT NOT NULL,                           -- good | part | bad
+  summary TEXT NOT NULL DEFAULT '',
+  ended TEXT NOT NULL DEFAULT '',
+  next_at TEXT,                                  -- when this computer reads next; NULL = its timer or its sending is off
+  items_json TEXT NOT NULL DEFAULT '[]',         -- [{name,state,qty,why}]
+  reported_at TEXT NOT NULL,                     -- server time (UTC ISO-8601)
+  PRIMARY KEY(machine_id, round_at, started_by)
+);

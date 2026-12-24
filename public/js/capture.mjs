@@ -38,7 +38,7 @@ const title = el => [...el.querySelectorAll('h2')].map(textOf).find(Boolean) || 
  * Keys stay the same from day to day, so a choice can be kept.
  */
 export function parts() {
-  return [...main().children].filter(el => el.offsetParent && (el.matches('.topbar') || el.matches('section:not(.toolbar):not(.uploadbox)') && !el.querySelector('#setTable'))).map((el, i) => {
+  return [...main().children].filter(el => el.offsetParent && (el.matches('.topbar') || el.matches('section:not(.toolbar):not(.uploadbox)') && !el.querySelector('#setTable, #autoBody'))).map((el, i) => {
     if (el.matches('.topbar')) return { key: 'head', name: 'ชื่อรายงานและวันที่', el, cards: [] };
     const key = el.id || 'part' + i, inner = el.matches('.bdgrid, .grid2, .shcards, .shtops') ? [...el.children].filter(x => x.offsetParent) : [];
     const cards = inner.length > 1 ? inner.map((x, n) => ({ key: `${key}/${x.id || [...x.classList].pop() || n}`, name: title(x), el: x })) : [];

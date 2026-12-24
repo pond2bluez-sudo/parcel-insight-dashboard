@@ -207,3 +207,23 @@ test('the latest earlier Shopee / TikTok day is found without signing in', async
   assert.equal((await call('latest?category=nope&before=2026-10-08')).status, 400);
   for (const d of ['2026-10-03', '2026-10-05']) for (const u of (await call('day?date=' + d)).data.uploads) await call('delete', { id: u.id });
 });
+
+test('automatic rounds: admin only, checked, one row per computer and round, old ones removed', async () => {
+  const round = { machineId: 'abcd-1234', machine: 'เครื่อง 1', version: '0.5.0', roundAt: '2026-12-24T08:30', by: 'timer', site: 'Intranet', level: 'part', text: 'ส่งขึ้นเว็บแล้ว 1 รายการ', ended: '', nextAt: '2026-12-24T13:00', items: [{ name: 'COD 1 วัน', state: 'sent', qty: 5, why: '' }, { name: 'Return 5 วัน', state: 'error', qty: null, why: 'x'.repeat(900), offices: ['never kept'] }] };
+  const kept = cookie; cookie = '';
+  assert.equal((await call('rounds')).status, 401); assert.equal((await call('rounds', round)).status, 401);
+  cookie = kept;
+  if (!(await call('session')).data.admin) await call('login', { username: 'tester', password: 'local-test-only' });
+  assert.equal((await call('rounds', round)).status, 200);
+  assert.equal((await call('rounds', { ...round, level: 'good' })).status, 200); // told again after a resend
+  assert.equal((await call('rounds', { ...round, machineId: 'efgh-5678', nextAt: null, items: [] })).status, 200);
+  for (const bad of [{ machineId: '<b>' }, { roundAt: 'x' }, { by: 'x' }, { level: 'x' }, { nextAt: 'x' }, { items: 'x' }, { items: [{ state: '<i>' }] }, { items: [null] }]) assert.equal((await call('rounds', { ...round, ...bad })).status, 400, JSON.stringify(bad));
+  assert.equal((await call('rounds', { ...round, text: 'x'.repeat(40000) })).status, 413);
+  const got = (await call('rounds')).data.rounds;
+  assert.equal(got.length, 2);
+  const one = got.find(r => r.machineId === 'abcd-1234');
+  assert.equal(one.level, 'good'); assert.equal(one.nextAt, '2026-12-24T13:00'); assert.equal(one.items[1].why.length, 300); assert.equal('offices' in one.items[1], false);
+  env.DB.raw.prepare("UPDATE auto_rounds SET reported_at = '2020-01-01T00:00:00Z' WHERE machine_id = 'efgh-5678'").run();
+  await call('rounds', round);
+  assert.equal((await call('rounds')).data.rounds.length, 1);
+});

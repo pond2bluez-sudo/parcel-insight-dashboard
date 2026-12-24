@@ -27,7 +27,8 @@ const SCHEMA = [
     updated_by TEXT NOT NULL DEFAULT '',
     UNIQUE(category, aging_group, report_date, data_at)
   )`,
-  `CREATE INDEX IF NOT EXISTS idx_report_uploads_date ON report_uploads(report_date, data_at)`
+  `CREATE INDEX IF NOT EXISTS idx_report_uploads_date ON report_uploads(report_date, data_at)`,
+  `CREATE TABLE IF NOT EXISTS auto_rounds (machine_id TEXT NOT NULL, round_at TEXT NOT NULL, started_by TEXT NOT NULL, machine TEXT NOT NULL DEFAULT '', version TEXT NOT NULL DEFAULT '', site TEXT NOT NULL DEFAULT '', level TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', ended TEXT NOT NULL DEFAULT '', next_at TEXT, items_json TEXT NOT NULL DEFAULT '[]', reported_at TEXT NOT NULL, PRIMARY KEY(machine_id, round_at, started_by))`
 ];
 const schemaReady = new WeakMap();
 function ensureSchema(env) {
@@ -77,6 +78,10 @@ async function route(request, env, url) {
   if (p === '/api/purge' && m === 'POST') {
     if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
     return purgeRange(request, env);
+  }
+  if (p === '/api/rounds' && (m === 'GET' || m === 'POST')) {
+    if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
+    return m === 'GET' ? readRounds(env) : saveRound(request, env);
   }
   return json({ error: 'ไม่พบ API' }, 404);
 }
@@ -265,6 +270,30 @@ async function deleteUpload(request, env) {
   if (!Number.isInteger(input?.id)) return json({ error: 'รหัสชุดข้อมูลไม่ถูกต้อง' }, 400);
   const r = await env.DB.prepare('DELETE FROM report_uploads WHERE id = ?').bind(input.id).run();
   return json({ ok: true, deleted: r.meta?.changes ?? null });
+}
+
+/* ---------- automatic rounds: how each computer's reading and sending went (words only, no report data) ---------- */
+const ROUND_DAYS = 31;
+const ITEM_STATES = ['sent', 'same', 'error', 'refused', 'waiting', 'held', 'unread', 'skipped'];
+async function saveRound(request, env) {
+  const raw = await request.text();
+  if (raw.length > 32 * 1024) return json({ error: 'ข้อมูลเกินขนาดที่กำหนด' }, 413);
+  let r;
+  try { r = JSON.parse(raw); } catch { return json({ error: 'ข้อมูลไม่ถูกต้อง' }, 400); }
+  const text = (v, n) => (typeof v === 'string' ? v.slice(0, n).trim() : '');
+  if (!/^[\w-]{8,40}$/.test(r?.machineId) || !isDateTime(r.roundAt) || !['timer', 'user'].includes(r.by) || !['good', 'part', 'bad'].includes(r.level)
+    || (r.nextAt != null && !isDateTime(r.nextAt)) || !Array.isArray(r.items) || r.items.length > 40 || r.items.some(i => !ITEM_STATES.includes(i?.state))) return json({ error: 'ผลการทำงานไม่ถูกต้อง' }, 400);
+  const items = r.items.map(i => ({ name: text(i.name, 80), state: i.state, qty: Number.isInteger(i.qty) ? i.qty : null, why: text(i.why, 300) }));
+  await env.DB.batch([
+    env.DB.prepare(`INSERT OR REPLACE INTO auto_rounds (machine_id, round_at, started_by, machine, version, site, level, summary, ended, next_at, items_json, reported_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(r.machineId, r.roundAt, r.by, text(r.machine, 40), text(r.version, 20), text(r.site, 20), r.level, text(r.text, 300), text(r.ended, 300), r.nextAt ?? null, JSON.stringify(items), new Date().toISOString()),
+    env.DB.prepare('DELETE FROM auto_rounds WHERE reported_at < ?').bind(new Date(Date.now() - ROUND_DAYS * 864e5).toISOString())
+  ]);
+  return json({ ok: true });
+}
+async function readRounds(env) {
+  const rows = await env.DB.prepare('SELECT * FROM auto_rounds ORDER BY round_at DESC, reported_at DESC LIMIT 200').all();
+  return json({ rounds: rows.results.map(r => ({ machineId: r.machine_id, machine: r.machine, version: r.version, site: r.site, roundAt: r.round_at, by: r.started_by, level: r.level, text: r.summary, ended: r.ended, nextAt: r.next_at, items: JSON.parse(r.items_json), reportedAt: r.reported_at })) });
 }
 
 /* ---------- storage: usage and delete by report-date range ---------- */

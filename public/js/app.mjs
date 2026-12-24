@@ -87,7 +87,7 @@ async function load() {
     state.uploads = data.uploads || []; state.shipLast = null; state.loadError = '';
     render();
     if (!state.uploads.some(u => u.category === 'movement')) findShipLast(ticket);
-    if (state.admin) { up.dayCache.clear(); refreshTimeChips(); refreshQueue(); }
+    if (state.admin) { up.dayCache.clear(); refreshTimeChips(); refreshQueue(); refreshRounds(); }
   } catch (e) {
     if (ticket !== state.loading) return;
     state.uploads = []; state.shipLast = null; state.loadError = 'โหลดข้อมูลไม่สำเร็จ: ' + e.message;
@@ -493,6 +493,42 @@ async function removeUpload(id) {
   catch (e) { toast('ลบไม่สำเร็จ: ' + e.message); }
 }
 
+/* ---------- admin: rounds of the Chrome extension ---------- */
+const ROUND = { good: ['สำเร็จ', 'down'], part: ['สำเร็จบางส่วน', 'warn'], bad: ['ไม่สำเร็จ', 'up'] };
+const ITEM = { sent: 'ส่งขึ้นเว็บแล้ว', same: 'ไม่มีข้อมูลใหม่', error: 'อ่านไม่สำเร็จ (ข้าม)', refused: 'ส่งไม่สำเร็จ (ข้าม)', waiting: 'รอส่ง', held: 'รอตรวจ', unread: 'ยังไม่ได้อ่าน', skipped: 'ไม่ได้ดึง' };
+const OVERDUE = 45; // minutes after the planned time; a round may wait 20 minutes for a sign-in
+let roundsHtml = '';
+async function refreshRounds() {
+  if (!state.admin) return;
+  let html;
+  try { html = roundsView((await api('rounds')).rounds); } catch (e) { html = `<p class="autonone">อ่านสถานะไม่สำเร็จ: ${esc(e.message)}</p>`; }
+  if (html !== roundsHtml) $('autoBody').innerHTML = roundsHtml = html; // unchanged: an opened row stays open
+}
+function roundsView(rounds) {
+  if (!rounds.length) return '<p class="autonone">ยังไม่มีเครื่องใดรายงานผล ต้องใช้ส่วนเสริมรุ่น 0.5.0 ขึ้นไป และติ๊ก "ส่งขึ้นเว็บจริงอัตโนมัติเมื่อดึงเสร็จ"</p>';
+  const when = at => `${esc(thaiDate(at.slice(0, 10), true))} ${esc(at.slice(11))} น.`, nameOf = r => esc(r.machine || 'เครื่อง ' + r.machineId.slice(0, 4));
+  const newest = new Map(), told = new Map(); // per computer: the newest round, and what it said last about its next one
+  for (const r of rounds) {
+    if (!newest.has(r.machineId)) newest.set(r.machineId, r);
+    if (!told.has(r.machineId) || told.get(r.machineId).reportedAt < r.reportedAt) told.set(r.machineId, r);
+  }
+  const n = bangkokNow(), minutes = at => Date.parse(at + ':00Z') / 60e3, now = minutes(`${n.date}T${n.time}`);
+  const cards = [...newest.values()].map(r => {
+    const t = told.get(r.machineId), late = t.nextAt && now - minutes(t.nextAt) > OVERDUE, [word, tone] = late ? ['ขาดรายงาน', 'up'] : ROUND[r.level];
+    const bad = r.items.filter(i => !['sent', 'same'].includes(i.state));
+    return `<div class="autocard ${tone}"><div class="autotop"><b>${nameOf(t)}</b><span class="pill ${tone}">${word}</span></div>
+      ${late ? `<p class="t-up">ยังไม่มีรายงานของรอบ ${when(t.nextAt)} เครื่องหรือ Chrome อาจปิดอยู่ หรือยังไม่ได้เข้าสู่ระบบเว็บนี้ในเครื่องนั้น</p>` : ''}
+      <p>รอบล่าสุด <b>${when(r.roundAt)}</b> · ${esc(r.text)}</p>${r.ended && r.ended !== r.text ? `<p>${esc(r.ended)}</p>` : ''}
+      ${bad.length ? `<ul>${bad.map(i => `<li><b>${esc(i.name)}</b> ${ITEM[i.state]}${i.why ? ': ' + esc(i.why) : ''}</li>`).join('')}</ul>` : ''}
+      <p class="sub">${t.nextAt ? (late ? '' : `รอบถัดไป ${when(t.nextAt)} · `) : 'ไม่ได้ตั้งดึงตามเวลา · '}${r.site ? 'ผ่าน ' + esc(r.site) + ' · ' : ''}ส่วนเสริมรุ่น ${esc(t.version || '—')}</p></div>`;
+  });
+  const timed = [...told.values()].filter(t => t.nextAt && now - minutes(t.nextAt) <= OVERDUE);
+  return `${timed.length > 1 ? `<div class="setalert">${ic('alert')}<div><b>มี ${timed.length} เครื่องเปิดดึงข้อมูลตามเวลาพร้อมกัน</b><span>${timed.map(nameOf).join(', ')} · ควรเปิดเพียงเครื่องเดียว เพื่อไม่ให้มีข้อมูลซ้ำหลายเวลา</span></div></div>` : ''}
+    <div class="autogrid">${cards.join('')}</div>
+    <div class="scroll"><table class="table"><thead><tr><th>รอบ</th><th>เครื่อง</th><th>เริ่มโดย</th><th>ผล</th><th>รายละเอียด</th></tr></thead><tbody>${rounds.slice(0, 10).map(r => `<tr><td class="strong">${when(r.roundAt)}</td><td>${nameOf(r)}</td><td>${r.by === 'timer' ? 'ตามเวลา' : 'กดเอง'}</td><td><span class="pill ${ROUND[r.level][1]}">${ROUND[r.level][0]}</span></td>
+      <td class="wrap">${r.items.length ? `<details><summary>${esc(r.text)}</summary><ul>${r.items.map(i => `<li>${esc(i.name)}: ${ITEM[i.state]}${i.qty == null ? '' : ` ${fmtInt(i.qty)} ชิ้น`}${i.why ? ` (${esc(i.why)})` : ''}</li>`).join('')}</ul></details>` : esc(r.ended || r.text)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
 /* ---------- admin: delete by report-date range ---------- */
 const purge = { found: null, first: '' };
 const fmtSize = b => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)).toLocaleString('en-US') + ' KB');
@@ -549,9 +585,11 @@ async function checkSession() {
   notice.on = state.admin;
   $('adminBtn').textContent = state.admin ? 'ออกจากระบบ' : 'เข้าสู่ระบบผู้ดูแล';
   $('uploadPanel').classList.toggle('hidden', !state.admin);
+  $('autoPanel').classList.toggle('hidden', !state.admin);
+  if (!state.admin) $('autoBody').innerHTML = roundsHtml = '';
   $('footNote').classList.toggle('hidden', !state.admin);
   if (state.admin !== before && state.trendRows) render(); // before the first load there is nothing to draw again
-  if (state.admin) { refreshTimeChips(); refreshQueue(); refreshStorage(); }
+  if (state.admin) { refreshTimeChips(); refreshQueue(); refreshStorage(); refreshRounds(); }
 }
 function initLogin() {
   $('adminBtn').onclick = async () => {
@@ -861,6 +899,7 @@ function initUpload() {
 /* ---------- boot ---------- */
 function init() {
   tick(); setInterval(tick, 15000);
+  setInterval(() => { if (!document.hidden) refreshRounds(); }, 120000);
   hydrateIcons();
   const themeLabel = () => { $('themeBtn').querySelector('.tlabel').textContent = isDark() ? 'โหมดสว่าง' : 'โหมดมืด'; };
   const toggleTheme = initTheme(() => { themeLabel(); render(); });
