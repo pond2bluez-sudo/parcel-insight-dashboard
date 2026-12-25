@@ -955,5 +955,9 @@ html:is([data-fs="xl"], [data-fs="xxl"]) .shcards { grid-template-columns: repea
 .autocard { border: 1px solid var(--line); border-left: 4px solid var(--none); border-radius: 12px; padding: 12px 14px; min-width: 0; overflow-wrap: anywhere; }
 .autocard.down { border-left-color: var(--down); } .autocard.warn { border-left-color: #e0a100; } .autocard.up { border-left-color: var(--up); }
 .autocard p { margin: 6px 0 0; } .autocard ul, #autoBody details ul { margin: 6px 0 0; padding-left: 18px; } .autocard li, #autoBody details li { margin-top: 3px; }
+.autosum { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 18px 12px; font-weight: 700; font-size: calc(14px * var(--fs)); } .autosum::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--down); } .autosum.warn::before { background: #e0a100; border-radius: 2px; }
+.autohead { margin: 0; padding: 4px 18px 10px; font-size: calc(14px * var(--fs)); scroll-margin-top: 80px; }
+.autobar { height: 8px; margin: 10px 0 0; border-radius: 8px; background: var(--track); overflow: hidden; } .autobar i { display: block; height: 100%; background: var(--none); } .down .autobar i { background: var(--down); } .warn .autobar i { background: #e0a100; } .up .autobar i { background: var(--up); }
+#autoBody .scroll { max-height: none; } .autocard dl { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 10px 0 0; } .autocard dt { color: var(--muted); font-size: calc(12px * var(--fs)); } .autocard dd { margin: 0; font-weight: 700; white-space: nowrap; }
 .autotop { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .autotop b { font-size: calc(15px * var(--fs)); }
 #autoBody summary { cursor: pointer; }

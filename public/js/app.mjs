@@ -498,11 +498,15 @@ async function removeUpload(id) {
 const ROUND = { good: ['สำเร็จ', 'down'], part: ['สำเร็จบางส่วน', 'warn'], bad: ['ไม่สำเร็จ', 'up'] };
 const ITEM = { sent: 'ส่งขึ้นเว็บแล้ว', same: 'ไม่มีข้อมูลใหม่', error: 'อ่านไม่สำเร็จ (ข้าม)', refused: 'ส่งไม่สำเร็จ (ข้าม)', waiting: 'รอส่ง', held: 'รอตรวจ', later: 'รออ่านใหม่', unread: 'ยังไม่ได้อ่าน', skipped: 'ไม่ได้ดึง' };
 const OVERDUE = 45; // minutes after the planned time; a round may wait 20 minutes for a sign-in
-let roundsHtml = '';
+const ROUND_PAGE = 10;
+let roundsHtml = '', autoRounds = [], roundPage = 1;
 async function refreshRounds() {
   if (!state.admin) return;
   let html;
-  try { html = roundsView((await api('rounds')).rounds); } catch (e) { html = `<p class="autonone">อ่านสถานะไม่สำเร็จ: ${esc(e.message)}</p>`; }
+  try { autoRounds = (await api('rounds')).rounds; html = roundsView(autoRounds); } catch (e) { html = `<p class="autonone">อ่านสถานะไม่สำเร็จ: ${esc(e.message)}</p>`; }
+  drawRounds(html);
+}
+function drawRounds(html) {
   if (html !== roundsHtml) $('autoBody').innerHTML = roundsHtml = html; // unchanged: an opened row stays open
 }
 function roundsView(rounds) {
@@ -514,20 +518,28 @@ function roundsView(rounds) {
     if (!told.has(r.machineId) || told.get(r.machineId).reportedAt < r.reportedAt) told.set(r.machineId, r);
   }
   const n = bangkokNow(), minutes = at => Date.parse(at + ':00Z') / 60e3, now = minutes(`${n.date}T${n.time}`);
+  let care = 0; // computers that need a look
   const cards = [...newest.values()].map(r => {
     const t = told.get(r.machineId), late = t.nextAt && now - minutes(t.nextAt) > OVERDUE, [word, tone] = late ? ['ขาดรายงาน', 'up'] : ROUND[r.level];
-    const bad = r.items.filter(i => !['sent', 'same'].includes(i.state));
+    const bad = r.items.filter(i => !['sent', 'same'].includes(i.state)), all = r.items.length, done = all - bad.length;
+    if (tone !== 'down') care++;
     return `<div class="autocard ${tone}"><div class="autotop"><b>${nameOf(t)}</b><span class="pill ${tone}">${word}</span></div>
       ${late ? `<p class="t-up">ยังไม่มีรายงานของรอบ ${when(t.nextAt)} เครื่องหรือ Chrome อาจปิดอยู่ หรือยังไม่ได้เข้าสู่ระบบเว็บนี้ในเครื่องนั้น</p>` : ''}
-      <p>รอบล่าสุด <b>${when(r.roundAt)}</b> · ${esc(r.text)}</p>${r.ended && r.ended !== r.text ? `<p>${esc(r.ended)}</p>` : ''}
+      ${all ? `<div class="autobar" role="img" aria-label="ขึ้นเว็บแล้ว ${done} จาก ${all} รายการ"><i style="width:${Math.round(done / all * 100)}%"></i></div>` : ''}
+      <dl><div><dt>รอบล่าสุด</dt><dd>${when(r.roundAt)}</dd></div><div><dt>ขึ้นเว็บแล้ว</dt><dd>${all ? `${done}/${all} รายการ` : '—'}</dd></div><div><dt>รอบถัดไป</dt><dd>${t.nextAt ? when(t.nextAt) : 'ไม่ได้ตั้งเวลา'}</dd></div></dl>
+      <p>${esc(r.text)}</p>${r.ended && r.ended !== r.text ? `<p>${esc(r.ended)}</p>` : ''}
       ${bad.length ? `<ul>${bad.map(i => `<li><b>${esc(i.name)}</b> ${ITEM[i.state]}${i.why ? ': ' + esc(i.why) : ''}</li>`).join('')}</ul>` : ''}
-      <p class="sub">${t.nextAt ? (late ? '' : `รอบถัดไป ${when(t.nextAt)} · `) : 'ไม่ได้ตั้งดึงตามเวลา · '}${r.site ? 'ผ่าน ' + esc(r.site) + ' · ' : ''}ส่วนเสริมรุ่น ${esc(t.version || '—')}</p></div>`;
+      <p class="sub">${r.site ? 'ผ่าน ' + esc(r.site) + ' · ' : ''}ส่วนเสริมรุ่น ${esc(t.version || '—')}</p></div>`;
   });
   const timed = [...told.values()].filter(t => t.nextAt && now - minutes(t.nextAt) <= OVERDUE);
-  return `${timed.length > 1 ? `<div class="setalert">${ic('alert')}<div><b>มี ${timed.length} เครื่องเปิดดึงข้อมูลตามเวลาพร้อมกัน</b><span>${timed.map(nameOf).join(', ')} · ควรเปิดเพียงเครื่องเดียว เพื่อไม่ให้มีข้อมูลซ้ำหลายเวลา</span></div></div>` : ''}
+  const pages = Math.ceil(rounds.length / ROUND_PAGE);
+  roundPage = Math.min(Math.max(1, roundPage), pages);
+  const from = (roundPage - 1) * ROUND_PAGE, page = rounds.slice(from, from + ROUND_PAGE);
+  return `<p class="autosum ${care ? 'warn' : 'down'}">${care ? `ต้องตรวจ ${care} จาก ${cards.length} เครื่อง` : `ทำงานปกติทั้ง ${cards.length} เครื่อง`}</p>${timed.length > 1 ? `<div class="setalert">${ic('alert')}<div><b>มี ${timed.length} เครื่องเปิดดึงข้อมูลตามเวลาพร้อมกัน</b><span>${timed.map(nameOf).join(', ')} · ควรเปิดเพียงเครื่องเดียว เพื่อไม่ให้มีข้อมูลซ้ำหลายเวลา</span></div></div>` : ''}
     <div class="autogrid">${cards.join('')}</div>
-    <div class="scroll"><table class="table"><thead><tr><th>รอบ</th><th>เครื่อง</th><th>เริ่มโดย</th><th>ผล</th><th>รายละเอียด</th></tr></thead><tbody>${rounds.slice(0, 10).map(r => `<tr><td class="strong">${when(r.roundAt)}</td><td>${nameOf(r)}</td><td>${{ timer: 'ตามเวลา', later: 'อ่านซ้ำ' }[r.by] || 'กดเอง'}</td><td><span class="pill ${ROUND[r.level][1]}">${ROUND[r.level][0]}</span></td>
-      <td class="wrap">${r.items.length ? `<details><summary>${esc(r.text)}</summary><ul>${r.items.map(i => `<li>${esc(i.name)}: ${ITEM[i.state]}${i.qty == null ? '' : ` ${fmtInt(i.qty)} ชิ้น`}${i.why ? ` (${esc(i.why)})` : ''}</li>`).join('')}</ul></details>` : esc(r.ended || r.text)}</td></tr>`).join('')}</tbody></table></div>`;
+    <h3 class="autohead">ประวัติการทำงาน</h3>
+    <div class="scroll"><table class="table"><thead><tr><th>รอบ</th><th>เครื่อง</th><th>เริ่มโดย</th><th>ผล</th><th>รายละเอียด</th></tr></thead><tbody>${page.map(r => `<tr><td class="strong">${when(r.roundAt)}</td><td>${nameOf(r)}</td><td>${{ timer: 'ตามเวลา', later: 'อ่านซ้ำ' }[r.by] || 'กดเอง'}</td><td><span class="pill ${ROUND[r.level][1]}">${ROUND[r.level][0]}</span></td>
+      <td class="wrap">${r.items.length ? `<details><summary>${esc(r.text)}</summary><ul>${r.items.map(i => `<li>${esc(i.name)}: ${ITEM[i.state]}${i.qty == null ? '' : ` ${fmtInt(i.qty)} ชิ้น`}${i.why ? ` (${esc(i.why)})` : ''}</li>`).join('')}</ul></details>` : esc(r.ended || r.text)}</td></tr>`).join('')}</tbody></table></div><div class="pager">${pagerHtml(roundPage, pages, from, page.length, rounds.length, 'รอบ')}</div>`;
 }
 
 /* ---------- admin: delete by report-date range ---------- */
@@ -587,7 +599,7 @@ async function checkSession() {
   $('adminBtn').textContent = state.admin ? 'ออกจากระบบ' : 'เข้าสู่ระบบผู้ดูแล';
   $('uploadPanel').classList.toggle('hidden', !state.admin);
   $('autoPanel').classList.toggle('hidden', !state.admin);
-  if (!state.admin) $('autoBody').innerHTML = roundsHtml = '';
+  if (!state.admin) { $('autoBody').innerHTML = roundsHtml = ''; autoRounds = []; roundPage = 1; }
   $('footNote').classList.toggle('hidden', !state.admin);
   if (state.admin !== before && state.trendRows) render(); // before the first load there is nothing to draw again
   if (state.admin) { refreshTimeChips(); refreshQueue(); refreshStorage(); refreshRounds(); }
@@ -924,6 +936,7 @@ function init() {
   $('officeSearch').oninput = () => { state.officePage = 1; render(); };
   $('officePager').addEventListener('click', e => { const b = e.target.closest('[data-page]'); if (b && !b.disabled) { state.officePage = Number(b.dataset.page); render(); $('officeTable').closest('section').scrollIntoView({ block: 'start', behavior: 'smooth' }); } });
   $('setSearch').oninput = () => { state.setPage = 1; renderSets(); };
+  $('autoBody').addEventListener('click', e => { const b = e.target.closest('[data-page]'); if (b && !b.disabled) { roundPage = Number(b.dataset.page); drawRounds(roundsView(autoRounds)); $('autoBody').querySelector('.autohead').scrollIntoView({ block: 'start', behavior: 'smooth' }); } });
   $('setPager').addEventListener('click', e => { const b = e.target.closest('[data-page]'); if (b && !b.disabled) { state.setPage = Number(b.dataset.page); renderSets(); $('setTable').closest('section').scrollIntoView({ block: 'start', behavior: 'smooth' }); } });
   $('officeTable').addEventListener('click', e => {
     const h = e.target.closest('[data-osort]');
