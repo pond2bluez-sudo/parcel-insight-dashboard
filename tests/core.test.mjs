@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildPoints, trendRows, daySummary, comparePoints, summarize, extractRecords, parseQuantity, thaiDate, bangkokNow,
   officeComparison, scopeUploads, normalizeGroup, minutesFrom, timeLabel, groupSnapshot, mergeOffices, officeOverview,
-  shipperReport, validGroup, provinceOf, groupLabel, comboLabel, areaUploads
+  shipperReport, validGroup, provinceOf, groupLabel, comboLabel, areaUploads, splitDb
 } from '../public/js/core.mjs';
 import { COUNTERS, OFFICE_NAMES, parentOf, setAddedOffices } from '../public/js/offices.mjs';
 
@@ -362,4 +362,27 @@ test('area: 50xxx and the listed counters, other provinces left out, totals are 
 test('area: an unusable total stays unusable, and a set without its offices is a true 0', () => {
   const [bad, none] = areaUploads([{ totalQty: null, totalAmount: null, offices: [] }, { totalQty: 9, totalAmount: null, offices: [{ code: '57000', qty: 9 }] }]);
   assert.deepEqual([bad.totalQty, none.totalQty, none.totalAmount], [null, 0, null]);
+});
+
+/* ---------- COD of เชียงใหม่: DB 2, DB 3 and DB 4 apart ---------- */
+const DB2 = 'DB 2 (แม่เหี้ยะ)', DB4 = 'ที่ทำการนำจ่าย เชียงใหม่ DB4 (พระสิงห์)';
+const figures = u => u.offices.map(o => [o.code, o.qty, o.amount]);
+test('COD rows of 50000 are shown as DB 2, DB 3, DB 4 by name; the saved set keeps the codes of QMS', () => {
+  const s = summarize([[DB2, 4, 100.1], ['เชียงใหม่', 3, 50], [DB4, 2, 20.2], [DB2, 1, 0.1]].map(([name, qty, amount], i) => ({ line: i + 2, code: '50000', name, qty, amount })), { category: 'cod', hasAmount: true });
+  assert.deepEqual(figures(s), [['50000', 10, 170.4]]);
+  const set = { ...s, category: 'cod' }, before = JSON.stringify(set), [u] = splitDb([set]);
+  assert.deepEqual(figures(u), [['50702', 5, 100.2], ['50000', 3, 50], ['50704', 2, 20.2]]);
+  assert.deepEqual(u.offices.map(o => o.name), [DB2, 'เชียงใหม่', DB4]);
+  assert.equal(u.totalQty, 10); assert.equal(u.totalAmount, 170.4); assert.equal(u.officeCount, 3);
+  assert.equal(JSON.stringify(set), before);
+  assert.deepEqual(figures(areaUploads([u])[0]), figures(u));
+});
+test('COD of 50000: one row goes by its name, an older set of several rows says it holds every DB', () => {
+  const cod = o => splitDb([{ category: 'cod', totalQty: 9, offices: [{ code: '50000', name: DB2, qty: 9, amount: 90, ...o }] }])[0].offices[0];
+  assert.equal(cod({ lines: 1 }).code, '50702');
+  assert.deepEqual([cod({ lines: 3 }).code, cod({ lines: 3 }).name], ['50000', 'เชียงใหม่ (COD รวมทุก DB)']);
+  const twice = summarize([{ code: '50000', name: DB2, qty: 1, amount: 1 }, { code: '50000', name: DB2, qty: 2, amount: 2 }], { category: 'cod', hasAmount: true });
+  assert.deepEqual(figures(splitDb([{ ...twice, category: 'cod' }])[0]), [['50702', 3, 3]]);
+  const ret = { category: 'return', offices: [{ code: '50000', name: 'เชียงใหม่', qty: 1, lines: 2 }] };
+  assert.equal(splitDb([ret])[0], ret);
 });

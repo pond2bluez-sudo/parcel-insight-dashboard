@@ -111,9 +111,9 @@ function returnCard(b) {
 function topCard(k, r) {
   const b = r.brands[k], top = b.offices.filter(o => o.qty > 0).slice(0, 10), max = top[0]?.qty || 1;
   const sum = top.reduce((s, o) => s + o.qty, 0);
-  const rows = top.map((o, i) => `<tr><td class="num"><span class="rank">${i + 1}</span></td><td class="shname"><b>${esc(officeName(o))}</b><small>${esc(o.code)} · ${esc(o.province)}</small>${ownerTag(o.code)}</td><td class="shbar"><i style="width:${(o.qty / max) * 100}%"></i></td><td class="num shqty">${fmtInt(o.qty)}</td></tr>`).join('');
+  const rows = top.map((o, i) => `<tr><td class="num"><span class="rank">${i + 1}</span></td><td class="shname"><b>${esc(officeName(o))}</b><small>${esc(o.code)} · ${esc(o.province)}</small>${ownerTag(o.code)}<div class="shbar"><i style="width:${(o.qty / max) * 100}%"></i></div></td><td class="num shqty">${fmtInt(o.qty)}<small>${fmtPct((o.qty / b.qty) * 100)}</small></td></tr>`).join('');
   return `<article class="card shtop ${k}"><header><h2>${brandIc(k)}${BRANDS[k].label} Top 10 ที่ทำการคงค้าง</h2><span>${top.length ? `รวม ${fmtInt(sum)} จาก ${fmtInt(b.qty)} ชิ้น` : ''}</span></header>
-    ${top.length ? `<table class="table"><thead><tr><th class="num">อันดับ</th><th>ที่ทำการ</th><th class="shbar"></th><th class="num">จำนวน (ชิ้น)</th></tr></thead><tbody>${rows}</tbody></table>`
+    ${top.length ? `<table class="table"><thead><tr><th class="num">อันดับ</th><th>ที่ทำการ</th><th class="num">ชิ้น / สัดส่วน</th></tr></thead><tbody>${rows}</tbody></table>`
       : `<div class="empty small">${b.qty == null ? `ไม่มีข้อมูล ${BRANDS[k].label} ในวันที่ ${thaiDate(view.date)}` : 'ไม่มีงานคงค้าง'}</div>`}</article>`;
 }
 

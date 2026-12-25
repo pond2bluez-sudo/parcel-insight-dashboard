@@ -36,6 +36,30 @@ export function areaUploads(uploads) {
   });
 }
 
+/**
+ * COD lists DB 2, DB 3 and DB 4 of เชียงใหม่ under 50000; the other reports give them codes of their own.
+ * Here each gets its own code in COD too, told apart by the name of the row. Totals do not change.
+ * Done when reading, not when saving: the stored codes and pieces must stay as QMS has them, because sets are compared by them.
+ */
+const DB_CODES = [[/DB[\s.]*2(?!\d)/i, '50702'], [/DB[\s.]*3(?!\d)/i, '50703'], [/DB[\s.]*4(?!\d)/i, '50704']];
+export function splitDb(uploads) {
+  return uploads.map(u => {
+    const main = u.category === 'cod' && (u.offices || []).find(o => o.code === '50000');
+    if (!main) return u;
+    if (main.lines > 1 && !main.parts) return { ...u, offices: u.offices.map(o => (o === main ? { ...o, name: 'เชียงใหม่ (COD รวมทุก DB)' } : o)) }; // saved before the names were kept
+    const by = new Map(u.offices.filter(o => o !== main).map(o => [o.code, o]));
+    for (const p of main.parts || [main]) {
+      const code = DB_CODES.find(([name]) => name.test(p.name))?.[1] || main.code, had = by.get(code);
+      by.set(code, {
+        code, name: had?.name || (code === main.code ? OFFICE_NAMES.get(code) : p.name), qty: (had?.qty || 0) + p.qty, lines: (had?.lines || 0) + (p.lines || 1),
+        amount: p.amount == null ? null : Math.round(((had?.amount || 0) + p.amount) * 100) / 100
+      });
+    }
+    const offices = [...by.values()].sort((x, y) => y.qty - x.qty || x.code.localeCompare(y.code));
+    return { ...u, offices, officeCount: offices.length };
+  });
+}
+
 // The internal key stays 'movement' (stored data and the database constraint use it).
 export const CATEGORIES = {
   cod: { label: 'COD Reminder', short: 'COD', groups: ['1', '2-4', '5'], money: true, requireQty: true },
@@ -208,7 +232,7 @@ export function summarize(records, { category, mode = 'quantity', hasAmount = fa
   if (mode === 'rowcount' && cat.requireQty) {
     return { valid: false, totalQty: null, totalAmount: null, rowCount: records.length, offices: [], issues: [{ reason: `${cat.label} ต้องรวมจากคอลัมน์ จำนวน(ชิ้น) ห้ามใช้จำนวนแถว` }], warnings, duplicates: [] };
   }
-  const offices = new Map(), seen = new Map();
+  const offices = new Map(), seen = new Map(), named = new Map(); // named: code → its rows by name
   let total = 0, amount = 0, amountOk = cat.money && hasAmount;
   if (cat.money && !hasAmount) warnings.push({ reason: 'ไม่พบคอลัมน์ จำนวนเงินค้างส่ง(บาท) — ไม่แสดงยอดเงิน' });
   for (const r of records) {
@@ -231,6 +255,9 @@ export function summarize(records, { category, mode = 'quantity', hasAmount = fa
     if (a != null) o.amount = Math.round((o.amount + a) * 100) / 100;
     if (!o.name && r.name) o.name = r.name;
     offices.set(key, o);
+    const rows = named.get(key) || new Map(), part = rows.get(r.name || '') || { name: r.name || '', qty: 0, amount: 0, lines: 0 };
+    part.qty += q.value; part.lines += 1; part.amount = Math.round((part.amount + (a || 0)) * 100) / 100;
+    named.set(key, rows.set(part.name, part));
     total += q.value;
     if (a != null) amount = Math.round((amount + a) * 100) / 100;
   }
@@ -238,7 +265,10 @@ export function summarize(records, { category, mode = 'quantity', hasAmount = fa
   if (duplicates.length) warnings.push({ reason: `พบที่ทำการซ้ำในไฟล์ ${duplicates.length} รหัส — รวมยอดของรหัสเดียวกันแล้ว` });
   const valid = issues.length === 0 && records.length > 0;
   if (!records.length) issues.push({ reason: 'ไม่พบแถวข้อมูล' });
-  const list = [...offices.values()].map(o => ({ ...o, amount: amountOk ? o.amount : null })).sort((x, y) => y.qty - x.qty || x.code.localeCompare(y.code));
+  const list = [...offices.values()].map(o => ({
+    ...o, amount: amountOk ? o.amount : null,
+    ...(o.lines > 1 && mode === 'quantity' ? { parts: [...named.get(o.code).values()].map(p => ({ ...p, amount: amountOk ? p.amount : null })) } : {})
+  })).sort((x, y) => y.qty - x.qty || x.code.localeCompare(y.code));
   return {
     valid,
     totalQty: valid ? total : null,

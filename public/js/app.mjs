@@ -1,7 +1,7 @@
 import {
   CATEGORIES, CATEGORY_KEYS, groupLabel, comboLabel, isDate, bangkokNow, addDays, thaiDate, timeLabel, durationLabel,
   isReturnGroup, fmtInt, fmtMoney, fmtPct, findHeaderRow, detectColumns, extractRecords, summarize,
-  scopeUploads, buildPoints, trendRows, daySummary, officeComparison, comparePoints, comboOf, groupSnapshot, officeOverview, areaUploads
+  scopeUploads, buildPoints, trendRows, daySummary, officeComparison, comparePoints, comboOf, groupSnapshot, officeOverview, areaUploads, splitDb
 } from './core.mjs';
 import { renderLineChart, changeText } from './chart.mjs';
 import { renderBreakdown, initBreakdown } from './breakdown.mjs';
@@ -109,8 +109,11 @@ async function load() {
 /** The newest earlier Shopee / TikTok report, while the chosen day has none of its own (its files come later in the day). Null otherwise. */
 const standIn = () => (state.category === 'movement' && state.shipLast && !state.uploads.some(u => u.category === 'movement') ? state.shipLast : null);
 const shownDate = () => standIn()?.date ?? state.date;
+const splits = new WeakMap(); // stored sets → the same sets with DB 2–4 apart in COD
 let areaCuts = new WeakMap(); // sets → the same sets with the offices of ปจ.เชียงใหม่ only
-function ofArea(list) {
+function ofArea(stored) {
+  if (!splits.has(stored)) splits.set(stored, splitDb(stored));
+  const list = splits.get(stored);
   if (!state.area) return list;
   if (!areaCuts.has(list)) areaCuts.set(list, areaUploads(list));
   return areaCuts.get(list);
@@ -237,7 +240,6 @@ function renderKpis(points) {
     cards.push(kpi('จำนวนชิ้นงานลดลงสะสม', '—', warn(esc(why), '—'), 'none', ic('down')));
     cards.push(kpi('เปอร์เซ็นต์ลดลงสะสม', '—', warn('เปรียบเทียบไม่ได้', '—'), 'none', ic('percent')));
   }
-  cards.push(kpi('ชุดข้อมูลที่อัปโหลด', `${fmtInt(s.uploadsCount)}<small>ชุด</small>`, `${s.pointsCount} ช่วงเวลา · ${thaiDate(shownDate(), true)}`, '', ic('upload'), 'gold'));
   cards.push(kpi('เวลาอัปเดตล่าสุด', s.latest ? `${s.latest.label}<small>น.</small>` : '—', latestUploaded ? `บันทึกเข้าระบบ ${bkkTime(latestUploaded).time} น.` : 'ยังไม่มีการอัปโหลด', s.latest ? '' : 'none', ic('clock'), 'blue'));
   $('kpis').innerHTML = cards.join('');
   const parts = [];
