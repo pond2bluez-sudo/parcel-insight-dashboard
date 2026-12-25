@@ -19,9 +19,23 @@ export function duplicateLevel(a, b) {
 }
 /** Saved sets that repeat each other: [[first, second]] */
 export function duplicatePairs(uploads) {
+  const same = (a, b) => comboOf(a) === comboOf(b) && (byExtension(a) || byExtension(b)); // the extension read the same report again and the figures had not moved: no file was mixed up
   const list = uploads.filter(u => u.source === 'upload'), out = [];
-  list.forEach((a, i) => list.slice(i + 1).forEach(b => { if (duplicateLevel(a, b) === 'confirm') out.push([a, b]); }));
+  list.forEach((a, i) => list.slice(i + 1).forEach(b => { if (!same(a, b) && duplicateLevel(a, b) === 'confirm') out.push([a, b]); }));
   return out;
+}
+
+const byExtension = u => /^QMS อัตโนมัติ/.test(u.fileName || '');
+/** Return read by the extension and Return from a file, within 3 hours, that are too far apart to be the same choice of reasons. Only day ranges both have are added up. */
+export function basisGap(uploads) {
+  const rounds = new Map();
+  for (const u of uploads) if (u.category === 'return' && u.source === 'upload' && u.totalQty != null) { const k = (byExtension(u) ? 'a' : 'f') + u.dataAt; if (!rounds.has(k)) rounds.set(k, { at: u.dataAt, auto: byExtension(u), of: new Map() }); rounds.get(k).of.set(u.group, u.totalQty); }
+  const list = [...rounds.values()].sort((a, b) => (a.at < b.at ? 1 : -1));
+  for (const f of list.filter(r => !r.auto)) for (const a of list.filter(r => r.auto && Math.abs(minutesBetween(f.at, r.at)) <= 180).reverse()) {
+    const both = [...f.of.keys()].filter(g => a.of.has(g)), file = both.reduce((s, g) => s + f.of.get(g), 0), auto = both.reduce((s, g) => s + a.of.get(g), 0);
+    if (Math.abs(file - auto) >= 500 && Math.max(file, auto) >= 1.5 * Math.min(file, auto)) return { fileAt: f.at, autoAt: a.at, file, auto };
+  }
+  return null;
 }
 
 /** What the file name says: report date, download time, which system exported it, and the kind of work. */

@@ -274,14 +274,14 @@ async function deleteUpload(request, env) {
 
 /* ---------- automatic rounds: how each computer's reading and sending went (words only, no report data) ---------- */
 const ROUND_DAYS = 31;
-const ITEM_STATES = ['sent', 'same', 'error', 'refused', 'waiting', 'held', 'unread', 'skipped'];
+const ITEM_STATES = ['sent', 'same', 'error', 'refused', 'waiting', 'held', 'later', 'unread', 'skipped'];
 async function saveRound(request, env) {
   const raw = await request.text();
   if (raw.length > 32 * 1024) return json({ error: 'ข้อมูลเกินขนาดที่กำหนด' }, 413);
   let r;
   try { r = JSON.parse(raw); } catch { return json({ error: 'ข้อมูลไม่ถูกต้อง' }, 400); }
   const text = (v, n) => (typeof v === 'string' ? v.slice(0, n).trim() : '');
-  if (!/^[\w-]{8,40}$/.test(r?.machineId) || !isDateTime(r.roundAt) || !['timer', 'user'].includes(r.by) || !['good', 'part', 'bad'].includes(r.level)
+  if (!/^[\w-]{8,40}$/.test(r?.machineId) || !isDateTime(r.roundAt) || !['timer', 'user', 'later'].includes(r.by) || !['good', 'part', 'bad'].includes(r.level)
     || (r.nextAt != null && !isDateTime(r.nextAt)) || !Array.isArray(r.items) || r.items.length > 40 || r.items.some(i => !ITEM_STATES.includes(i?.state))) return json({ error: 'ผลการทำงานไม่ถูกต้อง' }, 400);
   const items = r.items.map(i => ({ name: text(i.name, 80), state: i.state, qty: Number.isInteger(i.qty) ? i.qty : null, why: text(i.why, 300) }));
   await env.DB.batch([

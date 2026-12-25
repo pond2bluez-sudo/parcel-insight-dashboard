@@ -1,7 +1,7 @@
 // Checks on uploaded files. All data here is made up.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkFile, duplicateLevel, duplicatePairs, nameFacts, setKey } from '../public/js/checks.mjs';
+import { checkFile, duplicateLevel, duplicatePairs, nameFacts, setKey, basisGap } from '../public/js/checks.mjs';
 
 const CODES = Array.from({ length: 12 }, (_, i) => String(50100 + i * 10));
 const offices = (f, n = 12) => CODES.slice(0, n).map((code, i) => ({ code, name: '', qty: f(i), amount: null }));
@@ -61,4 +61,21 @@ test('other region and missing rows', () => {
   assert.equal(state(r(A, { seq: [...A.map((_, i) => i + 1).slice(0, 11), 14] }), 'rows'), 'confirm');
   assert.equal(state(r(A, { statedTotal: 79 }), 'rows'), 'confirm');
   assert.equal(state(r(A, { statedTotal: 78 }), 'rows'), 'ok');
+});
+
+test('the same report read again by the extension is not a repeated file; two codes with the same data still are', () => {
+  const offices = Array.from({ length: 12 }, (_, i) => ({ code: String(50000 + i), name: 'x', qty: i + 1 }));
+  const set = (category, group, at, fileName, qty = 78) => ({ source: 'upload', category, group, reportDate: '2026-12-25', dataAt: '2026-12-25T' + at, fileName, totalQty: qty, totalAmount: null, offices });
+  const auto = 'QMS อัตโนมัติ 2026-12-25 (ประมวลผล 10:25)';
+  assert.equal(duplicatePairs([set('return', '5', '10:35', auto), set('return', '5', '11:04', auto)]).length, 0);
+  assert.equal(duplicatePairs([set('return', '5', '10:35', 'a.xlsx'), set('return', '5', '11:04', 'b.xlsx')]).length, 1);
+  assert.equal(duplicatePairs([set('movement', '191226', '10:35', auto), set('movement', '191227', '10:35', auto)]).length, 1);
+});
+test('Return from a file and from the extension with other reasons is pointed out', () => {
+  const set = (group, at, fileName, totalQty, category = 'return') => ({ source: 'upload', category, group, dataAt: '2026-12-25T' + at, fileName, totalQty, offices: [] });
+  const file = [set('1-4', '08:47', 'f.xlsx', 6630), set('5', '08:47', 'f.xlsx', 240)], auto = 'QMS อัตโนมัติ x';
+  assert.deepEqual(basisGap([...file, set('1-4', '10:35', auto, 20038), set('5', '10:35', auto, 1773), set('15', '10:35', auto, 2488)]), { fileAt: '2026-12-25T08:47', autoAt: '2026-12-25T10:35', file: 6870, auto: 21811 });
+  assert.equal(basisGap([...file, set('1-4', '10:35', auto, 6100), set('5', '10:35', auto, 200)]), null);
+  assert.equal(basisGap([...file, set('1-4', '16:35', auto, 2000)]), null); // hours later the work may really have gone down
+  assert.equal(basisGap([set('1', '08:47', 'f.xlsx', 4380, 'cod'), set('1', '10:35', auto, 627, 'cod')]), null);
 });

@@ -9,7 +9,7 @@ import { ic, brandIc, ownerTag, hydrateIcons } from './icons.mjs';
 import { OFFICE_NAMES, parentOf } from './offices.mjs';
 import { initTheme, initFontSize, initNav, initPrint, isDark, notice, warn } from './theme.mjs';
 import { initCapture } from './capture.mjs';
-import { checkFile, duplicatePairs } from './checks.mjs';
+import { basisGap, checkFile, duplicatePairs } from './checks.mjs';
 import { renderShippers, renderSlots, initShippers } from './shippers.mjs';
 
 const $ = id => document.getElementById(id);
@@ -469,8 +469,9 @@ function renderSets() {
   $('setPager').innerHTML = pagerHtml(state.setPage, pages, from, rows.length, matched.length, 'ชุดข้อมูล');
   const pairs = duplicatePairs(state.uploads), twinOf = new Map(), nameOf = u => `${comboLabel(comboOf(u))} ${timeLabel(u.dataAt, state.date)} น.`;
   for (const [a, b] of pairs) { twinOf.set(a.id, [...(twinOf.get(a.id) || []), b]); twinOf.set(b.id, [...(twinOf.get(b.id) || []), a]); }
-  $('setAlert').classList.toggle('hidden', !pairs.length);
-  $('setAlert').innerHTML = pairs.length ? `${ic('alert')}<div><b>พบชุดข้อมูลที่เหมือนกันทุกที่ทำการ ${pairs.length} คู่</b>${pairs.map(([a, b]) => `<span>${esc(nameOf(a))} กับ ${esc(nameOf(b))} (${fmtInt(a.totalQty)} ชิ้น)</span>`).join('')}<span>ตรวจว่าชุดใดผิด แล้วลบชุดนั้นหรืออัปโหลดไฟล์ที่ถูกต้อง</span></div>` : '';
+  const gap = basisGap(state.uploads);
+  $('setAlert').classList.toggle('hidden', !pairs.length && !gap);
+  $('setAlert').innerHTML = (gap ? `${ic('alert')}<div><b>ยอด Return จากไฟล์กับจากส่วนเสริมน่าจะใช้สาเหตุไม่ตรงกัน</b><span>ไฟล์ที่อัปโหลดเอง ${esc(timeLabel(gap.fileAt, state.date))} น. ${fmtInt(gap.file)} ชิ้น · ส่วนเสริม ${esc(timeLabel(gap.autoAt, state.date))} น. ${fmtInt(gap.auto)} ชิ้น</span><span>เลือกสาเหตุของ Return ในส่วนเสริมให้ตรงกับที่ใช้ตอนดาวน์โหลดไฟล์ มิฉะนั้นแนวโน้มของวันนี้เทียบกันไม่ได้</span></div>` : '') + (pairs.length ? `${ic('alert')}<div><b>พบชุดข้อมูลที่เหมือนกันทุกที่ทำการ ${pairs.length} คู่</b>${pairs.map(([a, b]) => `<span>${esc(nameOf(a))} กับ ${esc(nameOf(b))} (${fmtInt(a.totalQty)} ชิ้น)</span>`).join('')}<span>ตรวจว่าชุดใดผิด แล้วลบชุดนั้นหรืออัปโหลดไฟล์ที่ถูกต้อง</span></div>` : '');
   $('setTable').innerHTML = `<thead><tr><th>เวลาของชุดข้อมูล</th><th>ประเภทงาน</th><th>ช่วงวันคงค้าง / ลูกค้า</th><th>วันที่รายงาน</th><th class="num">จำนวนชิ้นรวม</th><th class="num">เงินค้างส่ง (บาท)</th><th class="num">แถว / ที่ทำการ</th><th>ไฟล์</th><th>บันทึกเข้าระบบ</th><th>หมายเหตุ</th>${state.admin ? '<th></th>' : ''}</tr></thead>
   <tbody>${rows.map(u => {
     const up = bkkTime(u.uploadedAt);
@@ -495,7 +496,7 @@ async function removeUpload(id) {
 
 /* ---------- admin: rounds of the Chrome extension ---------- */
 const ROUND = { good: ['สำเร็จ', 'down'], part: ['สำเร็จบางส่วน', 'warn'], bad: ['ไม่สำเร็จ', 'up'] };
-const ITEM = { sent: 'ส่งขึ้นเว็บแล้ว', same: 'ไม่มีข้อมูลใหม่', error: 'อ่านไม่สำเร็จ (ข้าม)', refused: 'ส่งไม่สำเร็จ (ข้าม)', waiting: 'รอส่ง', held: 'รอตรวจ', unread: 'ยังไม่ได้อ่าน', skipped: 'ไม่ได้ดึง' };
+const ITEM = { sent: 'ส่งขึ้นเว็บแล้ว', same: 'ไม่มีข้อมูลใหม่', error: 'อ่านไม่สำเร็จ (ข้าม)', refused: 'ส่งไม่สำเร็จ (ข้าม)', waiting: 'รอส่ง', held: 'รอตรวจ', later: 'รออ่านใหม่', unread: 'ยังไม่ได้อ่าน', skipped: 'ไม่ได้ดึง' };
 const OVERDUE = 45; // minutes after the planned time; a round may wait 20 minutes for a sign-in
 let roundsHtml = '';
 async function refreshRounds() {
@@ -525,7 +526,7 @@ function roundsView(rounds) {
   const timed = [...told.values()].filter(t => t.nextAt && now - minutes(t.nextAt) <= OVERDUE);
   return `${timed.length > 1 ? `<div class="setalert">${ic('alert')}<div><b>มี ${timed.length} เครื่องเปิดดึงข้อมูลตามเวลาพร้อมกัน</b><span>${timed.map(nameOf).join(', ')} · ควรเปิดเพียงเครื่องเดียว เพื่อไม่ให้มีข้อมูลซ้ำหลายเวลา</span></div></div>` : ''}
     <div class="autogrid">${cards.join('')}</div>
-    <div class="scroll"><table class="table"><thead><tr><th>รอบ</th><th>เครื่อง</th><th>เริ่มโดย</th><th>ผล</th><th>รายละเอียด</th></tr></thead><tbody>${rounds.slice(0, 10).map(r => `<tr><td class="strong">${when(r.roundAt)}</td><td>${nameOf(r)}</td><td>${r.by === 'timer' ? 'ตามเวลา' : 'กดเอง'}</td><td><span class="pill ${ROUND[r.level][1]}">${ROUND[r.level][0]}</span></td>
+    <div class="scroll"><table class="table"><thead><tr><th>รอบ</th><th>เครื่อง</th><th>เริ่มโดย</th><th>ผล</th><th>รายละเอียด</th></tr></thead><tbody>${rounds.slice(0, 10).map(r => `<tr><td class="strong">${when(r.roundAt)}</td><td>${nameOf(r)}</td><td>${{ timer: 'ตามเวลา', later: 'อ่านซ้ำ' }[r.by] || 'กดเอง'}</td><td><span class="pill ${ROUND[r.level][1]}">${ROUND[r.level][0]}</span></td>
       <td class="wrap">${r.items.length ? `<details><summary>${esc(r.text)}</summary><ul>${r.items.map(i => `<li>${esc(i.name)}: ${ITEM[i.state]}${i.qty == null ? '' : ` ${fmtInt(i.qty)} ชิ้น`}${i.why ? ` (${esc(i.why)})` : ''}</li>`).join('')}</ul></details>` : esc(r.ended || r.text)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 

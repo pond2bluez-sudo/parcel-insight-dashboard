@@ -215,6 +215,7 @@ test('automatic rounds: admin only, checked, one row per computer and round, old
   cookie = kept;
   if (!(await call('session')).data.admin) await call('login', { username: 'tester', password: 'local-test-only' });
   assert.equal((await call('rounds', round)).status, 200);
+  assert.equal((await call('rounds', { ...round, by: 'later', roundAt: '2020-01-01T08:30', items: [{ name: 'COD', state: 'later' }] })).status, 200); env.DB.raw.prepare("DELETE FROM auto_rounds WHERE started_by = 'later'").run();
   assert.equal((await call('rounds', { ...round, level: 'good' })).status, 200); // told again after a resend
   assert.equal((await call('rounds', { ...round, machineId: 'efgh-5678', nextAt: null, items: [] })).status, 200);
   for (const bad of [{ machineId: '<b>' }, { roundAt: 'x' }, { by: 'x' }, { level: 'x' }, { nextAt: 'x' }, { items: 'x' }, { items: [{ state: '<i>' }] }, { items: [null] }]) assert.equal((await call('rounds', { ...round, ...bad })).status, 400, JSON.stringify(bad));
