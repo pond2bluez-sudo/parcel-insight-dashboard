@@ -19,12 +19,22 @@
   <aside class="sidebar" id="sidebar" aria-label="เมนูหลัก">
     <button class="navtoggle" id="navToggle" type="button" aria-controls="sidebar" aria-expanded="true" aria-label="ย่อเมนู" title="ย่อเมนู"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
     <div class="brand"><div class="mark">Q</div><div><div class="brandname">QMS COD &amp; RETURN REMINDER ปข.5</div><div class="brandsub">ส่วนบริการหลังการขายและคุณภาพ ปข.5</div></div></div>
-    <div class="sidetitle">รายงาน</div>
-    <nav class="navlist" id="sideNav">
+    <nav class="sidescroll" id="sideNav" aria-label="รายงาน">
+    <div class="sidetitle" data-mini="ปข.5">รายงาน ปข.5</div>
+    <div class="navlist">
       <button class="nav active" data-cat="all"><span class="navicon" data-ic="grid"></span><span>ภาพรวมทั้งหมด</span></button>
       <button class="nav" data-cat="cod"><span class="navicon" data-ic="cash"></span><span>COD Reminder</span></button>
       <button class="nav" data-cat="return"><span class="navicon" data-ic="ret"></span><span>Return Minder</span></button>
       <button class="nav" data-cat="movement"><span class="navicon brandpair" data-brands></span><span>Shopee / TikTok</span></button>
+    </div>
+    <div class="sidetitle" data-mini="ชม.">รายงาน ปจ.เชียงใหม่</div>
+    <div class="navlist">
+      <button class="nav" data-cat="cm:all" data-tip="ภาพรวม · ปจ.เชียงใหม่"><span class="navicon" data-ic="grid"></span><span>ภาพรวม</span></button>
+      <button class="nav" data-cat="cm:cod" data-tip="COD Reminder · ปจ.เชียงใหม่"><span class="navicon" data-ic="cash"></span><span>COD Reminder</span></button>
+      <button class="nav" data-cat="cm:return" data-tip="Return Minder · ปจ.เชียงใหม่"><span class="navicon" data-ic="ret"></span><span>Return Minder</span></button>
+      <button class="nav" data-cat="cm:movement" data-tip="Shopee / TikTok · ปจ.เชียงใหม่"><span class="navicon brandpair" data-brands></span><span>Shopee / TikTok</span></button>
+      <button class="nav hidden" id="areaNav" data-cat="cm:offices" data-tip="ตั้งค่าที่ทำการ ปจ.เชียงใหม่ (ผู้ดูแล)"><span class="navicon" data-ic="gear"></span><span>ตั้งค่าที่ทำการ</span></button>
+    </div>
     </nav>
     <div class="sideinfo">
       <div class="clocklabel">เวลาประเทศไทย</div>
@@ -59,6 +69,8 @@
         <button class="btn primary" id="adminBtn">เข้าสู่ระบบผู้ดูแล</button>
       </div>
     </header>
+
+    <div class="segmented areasw" id="areaSwitch" role="group" aria-label="ขอบเขตรายงาน"><button type="button" data-area="" class="active">ปข.5 ทั้งหมด</button><button type="button" data-area="cm">ปจ.เชียงใหม่</button><button type="button" class="hidden" id="areaGear" data-cat="cm:offices">ตั้งค่า</button></div>
 
     <section class="toolbar card">
       <div class="field" id="groupField">
@@ -208,6 +220,22 @@
       <div id="autoBody"></div>
     </section>
 
+    <section class="card hidden" id="areaPanel" aria-label="ตั้งค่าที่ทำการ ปจ.เชียงใหม่ (ผู้ดูแล)">
+      <div class="tablehead">
+        <div class="withic"><span class="hic red" data-ic="office"></span><h2>ที่ทำการในเมนู ปจ.เชียงใหม่ <span class="lock">ผู้ดูแลเท่านั้น</span></h2><p class="sub" id="areaSub">—</p></div>
+        <div class="tools"><input class="search" id="areaSearch" placeholder="ค้นหารหัสหรือชื่อที่ทำการ…" aria-label="ค้นหาที่ทำการในสังกัด"></div>
+      </div>
+      <form class="areaform" id="areaForm">
+        <div class="field"><label for="areaCode">เพิ่มรหัสไปรษณีย์</label><input id="areaCode" inputmode="numeric" maxlength="5" pattern="[0-9]{5}" title="ตัวเลข 5 หลัก" placeholder="ตัวเลข 5 หลัก" autocomplete="off" required></div>
+        <div class="field grow"><label for="areaName">ชื่อที่ทำการ (ไม่บังคับ)</label><input id="areaName" maxlength="120" autocomplete="off"></div>
+        <button class="btn primary" type="submit">เพิ่มที่ทำการ</button>
+      </form>
+      <p class="error areaerror hidden" id="areaError" role="alert"></p>
+      <div class="areatabs"><div class="segmented" id="areaTabs" role="group" aria-label="กลุ่มที่ทำการ"></div></div>
+      <div class="scroll pagedscroll"><table class="table" id="areaTable"></table></div>
+      <div class="pager" id="areaPager"></div>
+    </section>
+
     <section class="card hidden" id="setsPanel" aria-label="จัดการชุดข้อมูล (ผู้ดูแล)">
       <div class="tablehead">
         <div class="withic"><span class="hic gold" data-ic="layers"></span><h2>ชุดข้อมูลของวันที่เลือก <span class="lock">ผู้ดูแลเท่านั้น</span></h2><p class="sub">แต่ละชุดเก็บ ประเภทงาน · ช่วงวันคงค้าง · วันที่รายงาน · เวลาของชุดข้อมูล · จำนวนชิ้นรวม</p></div>
@@ -234,10 +262,10 @@
 </div>
 
 <nav class="mobilenav" id="mobileNav" aria-label="เมนูหลัก">
-  <button class="active" data-cat="all"><b data-ic="grid"></b>ภาพรวม</button>
-  <button data-cat="cod"><b data-ic="cash"></b>COD</button>
-  <button data-cat="return"><b data-ic="ret"></b>Return</button>
-  <button data-cat="movement"><b class="brandpair" data-brands></b>Shopee/TikTok</button>
+  <button class="active" data-mcat="all"><b data-ic="grid"></b>ภาพรวม</button>
+  <button data-mcat="cod"><b data-ic="cash"></b>COD</button>
+  <button data-mcat="return"><b data-ic="ret"></b>Return</button>
+  <button data-mcat="movement"><b class="brandpair" data-brands></b>Shopee/TikTok</button>
 </nav>
 
 <div class="modalback" id="loginBack">

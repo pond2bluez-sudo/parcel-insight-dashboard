@@ -1,12 +1,13 @@
 import {
   CATEGORIES, CATEGORY_KEYS, groupLabel, comboLabel, isDate, bangkokNow, addDays, thaiDate, timeLabel, durationLabel,
   isReturnGroup, fmtInt, fmtMoney, fmtPct, findHeaderRow, detectColumns, extractRecords, summarize,
-  scopeUploads, buildPoints, trendRows, daySummary, officeComparison, comparePoints, comboOf, groupSnapshot, officeOverview
+  scopeUploads, buildPoints, trendRows, daySummary, officeComparison, comparePoints, comboOf, groupSnapshot, officeOverview, areaUploads
 } from './core.mjs';
 import { renderLineChart, changeText } from './chart.mjs';
 import { renderBreakdown, initBreakdown } from './breakdown.mjs';
 import { ic, brandIc, ownerTag, hydrateIcons } from './icons.mjs';
-import { OFFICE_NAMES, parentOf } from './offices.mjs';
+import { AREA, OFFICE_NAMES, parentOf, setAddedOffices } from './offices.mjs';
+import { drawArea, initArea } from './area.mjs';
 import { initTheme, initFontSize, initNav, initPrint, isDark, notice, warn } from './theme.mjs';
 import { initCapture } from './capture.mjs';
 import { basisGap, checkFile, duplicatePairs } from './checks.mjs';
@@ -20,8 +21,11 @@ const COLORS_DARK = { all: '#c7d2fe', cod: '#ff5a4f', return: '#60a5fa', movemen
 const COLORS = new Proxy({}, { get: (_, k) => (isDark() ? COLORS_DARK : COLORS_LIGHT)[k] });
 const GROUP_COLORS = ['#e2231a', '#1d4ed8', '#f59e0b', '#0d9488', '#7c3aed'];
 const TITLES = { all: 'ภาพรวมทั้งหมด', cod: 'COD Reminder', return: 'Return Minder', movement: 'Shopee / TikTok' };
+// Two sets of menus over the same data: the whole region, and ปจ.เชียงใหม่ ('cm:' in front of the menu key).
+const MENUS = { ...TITLES, ...Object.fromEntries(Object.entries(TITLES).map(([k, t]) => ['cm:' + k, `${k === 'all' ? 'ภาพรวม' : t} · ${AREA}`])) };
 
 const state = {
+  area: '', // '' = whole region, 'cm' = ปจ.เชียงใหม่
   date: bangkokNow().date, category: 'all', group: '', mode: 'previous', customBase: '', viewAt: '',
   uploads: [], shipLast: null, admin: false, hidden: new Set(), loading: 0, setPage: 1, officePage: 1, officeAll: false,
   pending: null // upload preview
@@ -58,10 +62,14 @@ function tick() {
 }
 
 /* ---------- navigation ---------- */
-function setCategory(cat) {
-  state.category = cat; state.group = ''; state.viewAt = ''; state.customBase = ''; state.hidden.clear(); state.setPage = state.officePage = 1;
-  document.querySelectorAll('[data-cat]').forEach(b => b.classList.toggle('active', b.dataset.cat === cat));
+const menuKey = () => (state.area ? 'cm:' : '') + state.category;
+const menuTitle = () => MENUS[menuKey()];
+const inSettings = () => state.category === 'offices';
+/** key: a menu of the region ('cod') or of ปจ.เชียงใหม่ ('cm:cod'); 'cm:offices' is the settings page of the latter. */
+function setCategory(key) {
+  state.area = key.startsWith('cm:') ? 'cm' : ''; state.category = key.replace('cm:', ''); state.group = ''; state.viewAt = ''; state.customBase = ''; state.hidden.clear(); state.setPage = state.officePage = 1;
   render();
+  if (inSettings()) areaPage.open();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 function setDate(date) {
@@ -101,8 +109,16 @@ async function load() {
 /** The newest earlier Shopee / TikTok report, while the chosen day has none of its own (its files come later in the day). Null otherwise. */
 const standIn = () => (state.category === 'movement' && state.shipLast && !state.uploads.some(u => u.category === 'movement') ? state.shipLast : null);
 const shownDate = () => standIn()?.date ?? state.date;
-const shownUploads = () => standIn()?.uploads ?? state.uploads;
-const overviewUploads = () => state.uploads.filter(u => u.category !== 'movement');
+let areaCuts = new WeakMap(); // sets → the same sets with the offices of ปจ.เชียงใหม่ only
+function ofArea(list) {
+  if (!state.area) return list;
+  if (!areaCuts.has(list)) areaCuts.set(list, areaUploads(list));
+  return areaCuts.get(list);
+}
+/** The day's sets as the chosen menus count them. The admin's list of stored sets always uses state.uploads itself. */
+const dayUploads = () => ofArea(state.uploads);
+const shownUploads = () => ofArea(standIn()?.uploads ?? state.uploads);
+const overviewUploads = () => dayUploads().filter(u => u.category !== 'movement');
 function scope() {
   if (state.category === 'all') return overviewUploads();
   const list = scopeUploads(shownUploads(), { category: state.category, group: state.group });
@@ -112,12 +128,29 @@ function scope() {
 function scopePoints() { return buildPoints(scope(), shownDate()); }
 
 /* ---------- render ---------- */
+function renderFrame() {
+  const key = menuKey(), settings = inSettings();
+  document.querySelectorAll('.nav[data-cat], #areaSwitch [data-cat]').forEach(b => b.classList.toggle('active', b.dataset.cat === key));
+  document.querySelectorAll('[data-mcat]').forEach(b => b.classList.toggle('active', b.dataset.mcat === state.category));
+  document.querySelectorAll('#areaSwitch [data-area]').forEach(b => b.classList.toggle('active', b.dataset.area === state.area && !settings));
+  ['areaNav', 'areaGear'].forEach(id => $(id).classList.toggle('hidden', !state.admin));
+  document.querySelector('.main').classList.toggle('settings', settings);
+  $('areaPanel').classList.toggle('hidden', !settings);
+  // uploading, sending status and stored sets belong to the whole region
+  ['uploadPanel', 'autoPanel'].forEach(id => $(id).classList.toggle('hidden', !state.admin || !!state.area));
+}
 function render() {
-  const today = bangkokNow().date;
+  renderFrame();
+  if (inSettings()) {
+    $('eyebrow').textContent = AREA; $('title').textContent = 'ตั้งค่าที่ทำการ ' + AREA;
+    drawArea(pagerHtml);
+    return;
+  }
+  const today = bangkokNow().date, own = state.area ? ' ' + AREA : '';
   $('thaiDate').textContent = thaiDate(shownDate());
   $('todayBadge').classList.toggle('hidden', shownDate() !== today);
-  $('eyebrow').textContent = TITLES[state.category];
-  $('title').textContent = state.category === 'all' ? 'รายงานงานคงค้างระหว่างวัน' : state.category === 'movement' ? 'รายงานชิ้นงานคงค้าง Shopee และ TikTok' : `${TITLES[state.category]} · งานคงค้างระหว่างวัน`;
+  $('eyebrow').textContent = menuTitle();
+  $('title').textContent = (state.category === 'all' ? 'รายงานงานคงค้างระหว่างวัน' : state.category === 'movement' ? 'รายงานชิ้นงานคงค้าง Shopee และ TikTok' : `${TITLES[state.category]} · งานคงค้างระหว่างวัน`) + own;
   $('viewDate').value = state.date;
   renderToolbar();
   const points = scopePoints();
@@ -127,8 +160,8 @@ function render() {
   const rows = trendRows(points, state.mode, state.customBase || points[0]?.dataAt || '');
   renderExec();
   renderKpis(points);
-  renderBreakdown({ uploads: state.uploads, category: state.category, viewAt: state.viewAt, date: state.date });
-  const ship = renderShippers({ uploads: shownUploads(), category: state.category, viewAt: state.viewAt, date: shownDate(), wanted: state.date });
+  renderBreakdown({ uploads: dayUploads(), category: state.category, viewAt: state.viewAt, date: state.date });
+  const ship = renderShippers({ uploads: shownUploads(), category: state.category, viewAt: state.viewAt, date: shownDate(), wanted: state.date, area: !!state.area });
   // Shopee / TikTok normally has one round a day: the intraday sections appear once two complete
   // rounds can be compared (files saved minutes apart are one round, not three incomplete ones).
   const intraday = !ship || points.filter(p => p.complete).length > 1;
@@ -139,7 +172,7 @@ function render() {
   renderOffices(points, rows);
   if (intraday) renderChart(); // after Top 10: the chart fills the height that card gives the row
   if (state.category === 'all') renderOfficeOverview();
-  else { $('officeSummary').classList.add('hidden'); $('officeTable').classList.remove('ovtable'); $('officeTitle').textContent = 'ที่ทำการคงค้าง'; }
+  else { $('officeSummary').classList.add('hidden'); $('officeTable').classList.remove('ovtable'); $('officeTitle').textContent = 'ที่ทำการคงค้าง' + own; }
   renderSets();
   const n = state.category === 'movement' ? shownUploads().filter(u => u.category === 'movement').length : scope().length; // includes sets to send back
   const shipSets = state.category === 'all' ? state.uploads.length - n : 0;
@@ -218,6 +251,7 @@ function seriesFor(cat, group, key, label, color) {
   return { key, label, color, points: pts };
 }
 function renderChart() {
+  if (inSettings()) return;
   let series;
   if (state.category === 'all') {
     series = [seriesFor('all', '', 'all', 'รวม COD + Return', COLORS.all), ...CATEGORY_KEYS.map(c => seriesFor(c, '', c, CATEGORIES[c].short, COLORS[c]))];
@@ -288,7 +322,7 @@ function renderTrend(rows) {
 
 function renderOffices(points, rows) {
   const row = state.viewAt ? rows.find(r => r.point.dataAt === state.viewAt) : rows[rows.length - 1];
-  const scopeText = `${TITLES[state.category]}${state.group ? ' · ' + groupLabel(state.group) : ''}`;
+  const scopeText = `${menuTitle()}${state.group ? ' · ' + groupLabel(state.group) : ''}`;
   if (!row) {
     $('topSub').textContent = scopeText;
     $('topChart').innerHTML = '<div class="empty">ยังไม่มีข้อมูล</div>';
@@ -364,7 +398,7 @@ function officePage(rows) {
 const oview = { sort: 'total', dir: -1 };
 const OV_COLS = [['code', 'รหัส', ''], ['name', 'ชื่อที่ทำการ', ''], ['codQty', 'COD (ชิ้น)', 'num'], ['codAmount', 'COD เงินค้างส่ง (บาท)', 'num'], ['retQty', 'Return (ชิ้น)', 'num'], ['retCrit', 'วิกฤต 8-15 วัน', 'num'], ['total', 'รวม COD + Return', 'num'], ['shopee', 'Shopee (ชิ้น)', 'num'], ['tiktok', 'TikTok (ชิ้น)', 'num'], ['movQty', 'Movement เดิม (ชิ้น)', 'num']];
 function overviewRows() {
-  const v = officeOverview(state.uploads, state.viewAt);
+  const v = officeOverview(dayUploads(), state.viewAt);
   const q = $('officeSearch').value.trim().toLowerCase();
   const k = oview.sort, d = oview.dir;
   const rows = v.rows.filter(r => !q || (r.code + ' ' + r.name + ' ' + parentOf(r.code)).toLowerCase().includes(q)).sort((a, b) => {
@@ -379,7 +413,7 @@ function renderOfficeOverview() {
   state.overviewRows = rows;
   const at = x => (x ? timeLabel(x.dataAt, state.date) + ' น.' : '—');
   const cols = OV_COLS.filter(c => (c[0] === 'movQty' ? v.mov : c[0] === 'shopee' || c[0] === 'tiktok' ? v.ship : true));
-  $('officeTitle').textContent = 'ที่ทำการคงค้าง — ภาพรวม COD และ Return' + (v.ship ? ' · Shopee / TikTok' : '');
+  $('officeTitle').textContent = 'ที่ทำการคงค้าง' + (state.area ? ' ' + AREA : '') + ' — ภาพรวม COD และ Return' + (v.ship ? ' · Shopee / TikTok' : '');
   $('officeSub').textContent = 'แต่ละหมวดใช้ชุดข้อมูลเวลาล่าสุดของหมวดนั้น (หรือเวลาที่เลือก) · คลิกหัวตารางเพื่อเรียงลำดับ' + (v.ship ? ' · Shopee / TikTok แสดงแยก ไม่รวมในยอดรวม เพราะอาจเป็นชิ้นเดียวกับ Return' : '');
   const TILE_IC = { cod: 'box', money: 'cash', ret: 'ret', mov: 'swap', ofc: 'office' };
   const tile = (cls, label, value, unit, note) => '<div class="ostile ' + cls + '"><span>' + (cls === 'shopee' || cls === 'tiktok' ? brandIc(cls) : '<i class="oic">' + ic(TILE_IC[cls]) + '</i>') + label + '</span><b>' + value + '<small>' + unit + '</small></b><em>' + note + '</em></div>';
@@ -413,10 +447,10 @@ function renderExec() {
   $('execCard').classList.toggle('hidden', !show);
   if (!show) return;
   const at = state.viewAt;
-  const cod = groupSnapshot(state.uploads, 'cod', at), ret = groupSnapshot(state.uploads, 'return', at);
-  const v = officeOverview(state.uploads, at);
+  const uploads = dayUploads(), cod = groupSnapshot(uploads, 'cod', at), ret = groupSnapshot(uploads, 'return', at);
+  const v = officeOverview(uploads, at);
   const trendOf = cat => {
-    const pts = buildPoints(scopeUploads(state.uploads, { category: cat, group: '' }), state.date).filter(p => !at || p.dataAt <= at);
+    const pts = buildPoints(scopeUploads(uploads, { category: cat, group: '' }), state.date).filter(p => !at || p.dataAt <= at);
     const s = daySummary(pts), c = s.cmp;
     if (!c || !c.comparable) return warn('<span class="t-none">ยังเทียบไม่ได้' + (c && c.reason ? ' (' + esc(c.reason) + ')' : pts.length < 2 ? ' (มีข้อมูลช่วงเดียว)' : '') + '</span>');
     const cls = trendCls(c.diff);
@@ -426,7 +460,7 @@ function renderExec() {
   const cod5 = g(cod, '5'), r15 = g(ret, '15');
   const crit = v.ret ? v.ret.crit : 0;
   const latest = [cod, ret].filter(Boolean).map(x => x.dataAt).sort().pop();
-  $('execTitle').textContent = 'สถานะงานคงค้าง ' + thaiDate(state.date) + (latest ? ' · ข้อมูลล่าสุด ' + timeLabel(latest, state.date) + ' น.' : '');
+  $('execTitle').textContent = 'สถานะงานคงค้าง ' + (state.area ? AREA + ' ' : '') + thaiDate(state.date) + (latest ? ' · ข้อมูลล่าสุด ' + timeLabel(latest, state.date) + ' น.' : '');
   let st = ['none', 'ยังไม่มีข้อมูล'];
   if (cod || ret) {
     const urgent = (cod5 && cod5.qty > 0) || (r15 && r15.qty > 0);
@@ -456,8 +490,8 @@ function renderExec() {
 }
 
 function renderSets() {
-  $('setsPanel').classList.toggle('hidden', !state.admin);
-  if (!state.admin) { $('setTable').innerHTML = $('setPager').innerHTML = ''; return; }
+  $('setsPanel').classList.toggle('hidden', !state.admin || !!state.area);
+  if (!state.admin || state.area) { $('setTable').innerHTML = $('setPager').innerHTML = ''; return; }
   const list = state.uploads.filter(u => state.category === 'all' || u.category === state.category)
     .sort((a, b) => (a.dataAt < b.dataAt ? -1 : a.dataAt > b.dataAt ? 1 : comboOf(a).localeCompare(comboOf(b))));
   const q = $('setSearch').value.trim().toLowerCase();
@@ -597,8 +631,8 @@ async function checkSession() {
   try { state.admin = !!(await api('session')).admin; } catch { state.admin = false; }
   notice.on = state.admin;
   $('adminBtn').textContent = state.admin ? 'ออกจากระบบ' : 'เข้าสู่ระบบผู้ดูแล';
-  $('uploadPanel').classList.toggle('hidden', !state.admin);
-  $('autoPanel').classList.toggle('hidden', !state.admin);
+  if (!state.admin && inSettings()) setCategory('cm:all');
+  renderFrame();
   if (!state.admin) { $('autoBody').innerHTML = roundsHtml = ''; autoRounds = []; roundPage = 1; }
   $('footNote').classList.toggle('hidden', !state.admin);
   if (state.admin !== before && state.trendRows) render(); // before the first load there is nothing to draw again
@@ -615,7 +649,7 @@ function initLogin() {
     try {
       await api('login', { method: 'POST', body: JSON.stringify({ username: $('loginUser').value, password: $('loginPass').value }) });
       $('loginPass').value = ''; $('loginBack').classList.remove('open');
-      await checkSession(); toast('เข้าสู่ระบบแล้ว'); $('uploadPanel').scrollIntoView({ behavior: 'smooth' });
+      await checkSession(); toast('เข้าสู่ระบบแล้ว'); if (!state.area) $('uploadPanel').scrollIntoView({ behavior: 'smooth' });
     } catch (err) { $('loginError').textContent = err.message; }
   };
 }
@@ -909,6 +943,15 @@ function initUpload() {
   renderSlots([], []);
 }
 
+/* ---------- offices of ปจ.เชียงใหม่ ---------- */
+let areaPage;
+const recount = () => { areaCuts = new WeakMap(); render(); };
+/** The offices an admin added. Without an answer the menus use the official lists alone, and the admin is told. */
+async function loadArea() {
+  try { setAddedOffices((await api('area')).offices); if (state.trendRows) recount(); }
+  catch { if (state.admin) toast('อ่านรายชื่อที่ทำการที่เพิ่มไว้ไม่สำเร็จ เมนู ' + AREA + ' จึงแสดงเฉพาะชุดหลัก'); }
+}
+
 /* ---------- boot ---------- */
 function init() {
   tick(); setInterval(tick, 15000);
@@ -924,6 +967,9 @@ function init() {
   initBreakdown(csvDownload);
   initShippers({ csvDownload, addFiles });
   document.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => setCategory(b.dataset.cat)));
+  document.querySelectorAll('[data-mcat]').forEach(b => b.addEventListener('click', () => setCategory((state.area ? 'cm:' : '') + b.dataset.mcat)));
+  document.querySelectorAll('#areaSwitch [data-area]').forEach(b => b.addEventListener('click', () => setCategory((b.dataset.area ? 'cm:' : '') + (inSettings() ? 'all' : state.category))));
+  areaPage = initArea({ api, toast, onChange: recount });
   $('viewDate').addEventListener('change', e => setDate(e.target.value));
   $('prevDay').onclick = () => setDate(addDays(state.date, -1));
   $('nextDay').onclick = () => setDate(addDays(state.date, 1));
@@ -948,35 +994,35 @@ function init() {
   });
   const reportHead = verb => {
     const n = bangkokNow();
-    return '<div><b>QMS COD &amp; RETURN REMINDER ปข.5</b> · ส่วนบริการหลังการขายและคุณภาพ ปข.5</div><span>รายงานวันที่ ' + esc(thaiDate(shownDate())) + ' · ' + esc(TITLES[state.category]) + ' · ' + verb + ' ' + esc(thaiDate(n.date)) + ' ' + n.time + ' น.</span>';
+    return '<div><b>QMS COD &amp; RETURN REMINDER ปข.5</b> · ส่วนบริการหลังการขายและคุณภาพ ปข.5</div><span>รายงานวันที่ ' + esc(thaiDate(shownDate())) + ' · ' + esc(menuTitle()) + ' · ' + verb + ' ' + esc(thaiDate(n.date)) + ' ' + n.time + ' น.</span>';
   };
   $('printBtn').onclick = () => window.print();
   window.addEventListener('beforeprint', () => { $('printHead').innerHTML = reportHead('พิมพ์เมื่อ'); });
   /** Shows another menu just long enough to copy it, with its latest data and no search filter, then restores the user's own view. */
   const showMenu = (cat, fn) => {
-    if (cat === state.category) return fn();
-    const { category, group, viewAt, customBase, hidden, setPage, officePage } = state, top = window.scrollY;
+    if (cat === menuKey()) return fn();
+    const { area, category, group, viewAt, customBase, hidden, setPage, officePage } = state, top = window.scrollY;
     const search = [$('trendSearch'), $('officeSearch')].map(i => [i, i.value]);
-    Object.assign(state, { category: cat, group: '', viewAt: '', customBase: '', hidden: new Set(), setPage: 1, officePage: 1 });
+    Object.assign(state, { area: cat.startsWith('cm:') ? 'cm' : '', category: cat.replace('cm:', ''), group: '', viewAt: '', customBase: '', hidden: new Set(), setPage: 1, officePage: 1 });
     search.forEach(([i]) => { i.value = ''; });
     try { render(); return fn(); }
     finally {
-      Object.assign(state, { category, group, viewAt, customBase, hidden, setPage, officePage });
+      Object.assign(state, { area, category, group, viewAt, customBase, hidden, setPage, officePage });
       search.forEach(([i, v]) => { i.value = v; });
       render(); window.scrollTo({ top, behavior: 'instant' });
     }
   };
-  initCapture({ menus: TITLES, current: () => state.category, showMenu, toast, allRows: on => { state.officeAll = on; render(); }, info: () => ({ head: reportHead('บันทึกภาพเมื่อ'), file: `QMS_${state.category === 'all' ? 'overview' : state.category}_${shownDate()}_${bangkokNow().time.replace(':', '')}` }) });
-  $('trendCsv').onclick = () => csvDownload(`trend-${state.category}-${shownDate()}.csv`, [
+  initCapture({ menus: MENUS, current: menuKey, showMenu, toast, allRows: on => { state.officeAll = on; render(); }, info: () => ({ head: reportHead('บันทึกภาพเมื่อ'), file: `QMS_${state.area ? 'chiangmai-' : ''}${state.category === 'all' ? 'overview' : state.category}_${shownDate()}_${bangkokNow().time.replace(':', '')}` }) });
+  $('trendCsv').onclick = () => csvDownload(`${state.area ? 'chiangmai-' : ''}trend-${state.category}-${shownDate()}.csv`, [
     ['ครั้งที่', 'เวลาอัปโหลด', 'จำนวนชิ้นงาน', 'เวลาเปรียบเทียบ', 'ระยะเวลา(นาที)', 'ผลต่างจำนวนชิ้น', 'เปอร์เซ็นต์เปลี่ยนแปลง', 'อัตราลดลงต่อชั่วโมง', 'แนวโน้ม', ...(state.admin ? ['หมายเหตุ'] : [])],
     ...(state.trendRows || []).map(r => [r.seq, r.point.label, r.point.qty ?? '', r.base?.label ?? '', r.cmp?.minutes ?? '', r.cmp?.comparable ? r.cmp.diff : '',
       r.cmp?.comparable && r.cmp.pctChange != null ? r.cmp.pctChange.toFixed(2) : '', r.cmp?.comparable && r.cmp.ratePerHour != null ? r.cmp.ratePerHour.toFixed(2) : '',
       r.cmp ? (r.cmp.comparable ? trendWord(r.cmp.diff) : warn('เปรียบเทียบไม่ได้')) : '', ...(state.admin ? [trendNote(r)] : [])])
   ]);
-  $('officeCsv').onclick = () => state.category === 'all' ? csvDownload('offices-overview-' + state.date + '.csv', [
+  $('officeCsv').onclick = () => state.category === 'all' ? csvDownload((state.area ? 'chiangmai-' : '') + 'offices-overview-' + state.date + '.csv', [
     ['อันดับ', 'รหัสที่ทำการ', 'ชื่อที่ทำการ', 'COD (ชิ้น)', 'COD เงินค้างส่ง (บาท)', 'Return (ชิ้น)', 'Return วิกฤต 8-15 วัน (ชิ้น)', 'รวม COD + Return (ชิ้น)', 'Shopee (ชิ้น)', 'TikTok (ชิ้น)', 'Movement เดิม (ชิ้น)', 'ปณ.ควบคุมดูแล'],
     ...(state.overviewRows || []).map((r, i) => [i + 1, r.code, r.name, r.codQty, r.codAmount ?? '', r.retQty, r.retCrit, r.total, r.shopee, r.tiktok, r.movQty, parentOf(r.code)])
-  ]) : csvDownload(`offices-${state.category}-${shownDate()}.csv`, [
+  ]) : csvDownload(`${state.area ? 'chiangmai-' : ''}offices-${state.category}-${shownDate()}.csv`, [
     ['อันดับ', 'รหัสที่ทำการ', 'ชื่อที่ทำการ', 'จำนวนชิ้นคงค้าง', 'เงินค้างส่ง(บาท)', 'ยอดช่วงเทียบ', 'ผลต่าง', 'เปอร์เซ็นต์เปลี่ยนแปลง', 'สถานะ', 'ปณ.ควบคุมดูแล'],
     ...(state.officeRows || []).map(r => [r.rank ?? '', r.code, r.name, r.status === 'gone' ? '' : r.qty, r.amount ?? '', r.baseQty ?? '', r.diff ?? '', r.pct == null ? '' : r.pct.toFixed(2), r.status, parentOf(r.code)])
   ]);
@@ -986,6 +1032,7 @@ function init() {
   initPurge();
   initUpload();
   checkSession();
+  loadArea();
   load();
 }
 init();

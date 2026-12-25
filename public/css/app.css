@@ -932,7 +932,7 @@ html:is([data-fs="xl"], [data-fs="xxl"]) .shcards { grid-template-columns: repea
 [data-nav="mini"] .layout { grid-template-columns: 84px minmax(0, 1fr); }
 [data-nav="mini"] .sidebar { padding: 20px 10px; align-items: center; }
 [data-nav="mini"] .brand { padding: 0 0 20px; overflow: visible; }
-[data-nav="mini"] :is(.brand > div:last-child, .sidetitle, .nav span:last-child, .sideinfo p, .clockdate, .clocklabel) { display: none; }
+[data-nav="mini"] :is(.brand > div:last-child, .nav span:last-child, .sideinfo p, .clockdate, .clocklabel) { display: none; }
 [data-nav="mini"] .nav { justify-content: center; padding: 10px; } [data-nav="mini"] .navicon { width: 36px; height: 36px; }
 [data-nav="mini"] .clock { font-size: calc(16px * var(--fsn)); text-align: center; }
 [data-nav="mini"] .sideinfo { padding: 12px 0 0; }
@@ -961,3 +961,18 @@ html:is([data-fs="xl"], [data-fs="xxl"]) .shcards { grid-template-columns: repea
 #autoBody .scroll { max-height: none; } .autocard dl { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 10px 0 0; } .autocard dt { color: var(--muted); font-size: calc(12px * var(--fs)); } .autocard dd { margin: 0; font-weight: 700; white-space: nowrap; }
 .autotop { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .autotop b { font-size: calc(15px * var(--fs)); }
 #autoBody summary { cursor: pointer; }
+
+/* two sets of menus: the whole region and ปจ.เชียงใหม่ */
+.sidescroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .25) transparent; padding-bottom: 12px; } .sidescroll .navlist + .sidetitle { margin-top: 18px; }
+.nav { flex: none; width: 100%; } .sidescroll .nav:focus-visible { outline-offset: -3px; }
+.sidetitle { text-transform: none; letter-spacing: 0; font-size: calc(12px * var(--fsn)); font-weight: 700; }
+[data-nav="mini"] .sidescroll { width: 100%; }
+[data-nav="mini"] .sidetitle { display: block; padding: 0 0 6px; text-align: center; font-size: 0; } [data-nav="mini"] .sidetitle::after { content: attr(data-mini); font-size: 12px; }
+@media (max-height: 860px) { .sidescroll .nav { padding-block: 7px; } .sideinfo { padding-top: 10px; } .sideinfo p:not(.copy) { display: none; } .brand { padding-bottom: 16px; } }
+.areasw { display: none; } @media (max-width: 720px) { .areasw { display: flex; } .areasw button { white-space: nowrap; } }
+/* settings page of ปจ.เชียงใหม่ (admin) */
+.main.settings > :not(.topbar, .areasw, #areaPanel, .footer) { display: none !important; } .main.settings :is(.dateline, .datepick, #capBtn, #printBtn, #reloadBtn) { display: none; }
+.areaform { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 0 18px 14px; } .areaform #areaCode { width: 11em; } .areaform .grow { flex: 1 1 240px; max-width: 420px; }
+.areaerror { margin: 0; padding: 0 18px 12px; } .areatabs { padding: 0 18px 12px; overflow-x: auto; } .areatabs .segmented button { white-space: nowrap; }
+@media (max-width: 720px) { .areaform, .areatabs { padding-inline: 14px; } .areaform .field { flex: 1 1 100%; max-width: none; } .areaform #areaCode { width: 100%; } }
+@media print { .areasw { display: none; } }

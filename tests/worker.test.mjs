@@ -228,3 +228,25 @@ test('automatic rounds: admin only, checked, one row per computer and round, old
   await call('rounds', round);
   assert.equal((await call('rounds')).data.rounds.length, 1);
 });
+
+test('offices of the area: anyone reads the list, only an admin changes it, other province offices are refused', async () => {
+  const kept = cookie; cookie = '';
+  assert.deepEqual((await call('area')).data.offices, []);
+  assert.equal((await call('area', { add: { code: '00777' } })).status, 401); assert.equal((await call('area', { remove: '00777' })).status, 401); assert.equal((await call('area/found')).status, 401);
+  cookie = kept;
+  if (!(await call('session')).data.admin) await call('login', { username: 'tester', password: 'local-test-only' });
+  const ok = await call('area', { add: { code: ' 00777 ', name: 'คปณ.ทดสอบ' } });
+  assert.equal(ok.status, 200); assert.deepEqual(ok.data.offices.map(o => [o.code, o.name]), [['00777', 'คปณ.ทดสอบ']]);
+  for (const [code, status, why] of [['50000', 409, /อยู่แล้ว/], ['00152', 409, /อยู่แล้ว/], ['51000', 409, /ปจ.ลำพูน/], ['00052', 409, /ปจ.เชียงราย/], ['777', 400, /5 หลัก/], ["0077'", 400, /5 หลัก/]]) {
+    const r = await call('area', { add: { code } });
+    assert.equal(r.status, status, code); assert.match(r.data.error, why);
+  }
+  assert.equal((await call('area', {})).status, 400);
+  assert.equal((await call('area', { add: { code: '00777', name: 'ชื่อใหม่' } })).data.offices[0].name, 'ชื่อใหม่');
+  const today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10), old = new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10);
+  for (const [d, code] of [[today, '00888'], [old, '00889']]) assert.equal((await call('upload', { category: 'return', group: '1-4', reportDate: d, dataAt: d + 'T09:00', records: rec(3, code) })).status, 200);
+  const found = (await call('area/found')).data.offices;
+  assert.deepEqual(found.filter(o => /^0088/.test(o.code)), [{ code: '00888', name: 'ที่ทำการทดสอบ', lastDate: today }]);
+  assert.deepEqual((await call('area', { remove: '00777' })).data.offices, []);
+  for (const d of [today, old]) for (const u of (await call('day?date=' + d)).data.uploads) if (u.offices.some(o => /^0088/.test(o.code))) await call('delete', { id: u.id });
+});

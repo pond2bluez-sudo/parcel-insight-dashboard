@@ -57,7 +57,7 @@ export function initNav({ side, button, scrim }, onWidth) {
     const mini = to === 'mini', word = mini ? 'ขยายเมนู' : 'ย่อเมนู';
     root.dataset.nav = to;
     button.title = word; button.setAttribute('aria-label', word); button.setAttribute('aria-expanded', String(!mini));
-    side.querySelectorAll('.nav').forEach(b => { if (mini) b.title = b.lastElementChild.textContent; else b.removeAttribute('title'); });
+    side.querySelectorAll('.nav').forEach(b => { if (mini) b.title = b.dataset.tip || b.lastElementChild.textContent; else b.removeAttribute('title'); });
   };
   const close = () => { if (narrow.matches && root.dataset.nav === 'full') paint('mini'); };
   button.onclick = () => {

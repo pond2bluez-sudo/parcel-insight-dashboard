@@ -1,19 +1,20 @@
 // Shopee / TikTok page: totals, Top 10 per brand, and destination offices grouped by province office (ปจ.).
 import { BRANDS, SHIPPERS, SHIP_KINDS, shipperReport, groupLabel, timeLabel, thaiDate, fmtInt, fmtPct } from './core.mjs';
 import { ic, brandIc, ownerTag } from './icons.mjs';
-import { parentOf } from './offices.mjs';
+import { AREA, parentOf } from './offices.mjs';
 import { partSizeCtl, initPartSizes, notice, warn } from './theme.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const BRAND_KEYS = Object.keys(BRANDS);
 const officeName = o => o.name.replace(/^ที่ทำการนำจ่าย\s*/, '') || o.code;
-const view = { report: null, date: '', all: false }; // all: list offices without backlog too
+const view = { report: null, date: '', all: false, area: false }; // all: list offices without backlog too
 
-/** Draws the page. Returns the report, or null when the day has no Shopee / TikTok files. wanted: the chosen day, when an earlier report stands in for it. */
-export function renderShippers({ uploads, category, viewAt, date, wanted = date }) {
+/** Draws the page. Returns the report, or null when the day has no Shopee / TikTok files. wanted: the chosen day, when an earlier report stands in for it. area: the sets hold the offices of ปจ.เชียงใหม่ only. */
+export function renderShippers({ uploads, category, viewAt, date, wanted = date, area = false }) {
   const r = category === 'movement' ? shipperReport(uploads, viewAt) : null;
-  view.report = r; view.date = date;
+  if (r && area) { r.provinces = r.provinces.filter(p => p.name === AREA); r.repeated = []; } // a few offices can hold the same figures by chance
+  view.report = r; view.date = date; view.area = area;
   $('shipNote').classList.toggle('hidden', !r || wanted === date || !notice.on); // the page title always gives the date of the report shown
   $('shipNote').innerHTML = `${ic('clock')}<span>ยังไม่มีไฟล์ Shopee / TikTok ของวันที่ ${thaiDate(wanted)} — กำลังแสดงรายงานล่าสุด <b>วันที่ ${thaiDate(date)}</b></span>`;
   // A code without a file is normal: some days there is nothing to upload for it. It is left out quietly, never shown as 0.
@@ -41,21 +42,36 @@ function execCard(r) {
   const cell = (k, n) => (none(k) ? '—' : fmtInt(n));
   const fact = (label, name, value, note) => `<div class="shfact"><span>${label}</span><b>${esc(name)}</b><strong>${value}</strong><small>${note}</small></div>`;
   const facts = r.total ? [
-    fact('ปจ. ที่คงค้างสูงสุด', lead.name, `${fmtInt(lead.total)} ชิ้น`, `${share(lead.total, r.total)} ของทั้งเขต · ${fmtInt(lead.offices.length)} ที่ทำการ`),
+    view.area ? fact('ที่ทำการที่มีงานคงค้าง', `${fmtInt(r.offices.length)} แห่ง`, `${fmtInt(r.total)} ชิ้น`, `จากในสังกัด ${fmtInt(lead.listed + lead.counters)} แห่ง`)
+      : fact('ปจ. ที่คงค้างสูงสุด', lead.name, `${fmtInt(lead.total)} ชิ้น`, `${share(lead.total, r.total)} ของทั้งเขต · ${fmtInt(lead.offices.length)} ที่ทำการ`),
     fact('ที่ทำการที่คงค้างสูงสุด', officeName(top), `${fmtInt(top.total)} ชิ้น`, `${esc(top.province)} · ${BRAND_KEYS.map(k => `${BRANDS[k].label} ${cell(k, top[k])}`).join(' · ')}`),
     fact('ความกระจุกตัว', `${fmtInt(Math.min(10, r.offices.length))} ที่ทำการแรก`, `${fmtInt(ten)} ชิ้น`, `${share(ten, r.total)} ของทั้งหมด จาก ${fmtInt(r.offices.length)} ที่ทำการ`)
   ].join('') : '';
+  const own = view.area ? officeRank(r) : null;
   const max = lead.total || 1;
-  const rows = list.filter(p => p.offices.length || back.get(p.name) || p.listed).map((p, i) => `<tr${p.total ? '' : ' class="zero"'}><td class="num"><span class="rank">${i + 1}</span></td><th scope="row">${esc(p.name)}<small>${p.offices.length ? `สูงสุด: ${esc(officeName(p.offices[0]))} ${fmtInt(p.offices[0].total)} ชิ้น` : 'ไม่มีงานคงค้าง'}</small></th>
+  const rows = own ? own.rows : list.filter(p => p.offices.length || back.get(p.name) || p.listed).map((p, i) => `<tr${p.total ? '' : ' class="zero"'}><td class="num"><span class="rank">${i + 1}</span></td><th scope="row">${esc(p.name)}<small>${p.offices.length ? `สูงสุด: ${esc(officeName(p.offices[0]))} ${fmtInt(p.offices[0].total)} ชิ้น` : 'ไม่มีงานคงค้าง'}</small></th>
     <td class="shstack"><div style="width:${(p.total / max) * 100}%">${BRAND_KEYS.filter(k => p[k]).map(k => `<i class="${k}" style="flex:${p[k]}" title="${BRANDS[k].label} ${fmtInt(p[k])} ชิ้น"></i>`).join('')}</div></td>
     ${BRAND_KEYS.map(k => `<td class="num ${k}">${cell(k, p[k])}</td>`).join('')}<td class="num sum">${fmtInt(p.total)}</td><td class="num pct">${share(p.total, r.total)}</td><td class="num back">${r.returns.total == null ? '—' : fmtInt(back.get(p.name) || 0)}</td></tr>`).join('');
   return `<div class="tablehead"><div class="withic"><span class="hic red">${ic('target')}</span><h2>สรุปสำหรับผู้บริหาร</h2><p class="sub">คงค้าง ณ ปลายทาง ${fmtInt(r.total)} ชิ้น · ${fmtInt(r.offices.length)} ที่ทำการ${r.returns.total == null ? '' : ` · ต้องส่งคืนอีก ${fmtInt(r.returns.total)} ชิ้น (แยกจากยอดคงค้าง)`}</p></div></div>
     ${notice.on && r.invalid.length ? `<p class="shmiss">จำนวนในไฟล์ไม่ถูกต้อง ยอดนี้ยังไม่รวม ${esc(r.invalid.join(', '))}</p>` : ''}
     ${(notice.on ? r.repeated : []).map(x => `<p class="shmiss dup">${ic('alert')}${esc(groupLabel(x.b))} เหมือนกับ ${esc(groupLabel(x.a))} ทุกที่ทำการ (${fmtInt(x.qty)} ชิ้น) — น่าจะบันทึกไฟล์เดียวกันสองช่อง ยอดอาจถูกนับซ้ำ กรุณาตรวจสอบและอัปโหลดไฟล์ที่ถูกต้อง</p>`).join('')}
     <div class="shfacts">${facts}</div>
-    <div class="shrankhead"><h3>อันดับ ปจ. ตามจำนวนชิ้นงานคงค้าง</h3><span><i class="shopee"></i>Shopee<i class="tiktok"></i>TikTok</span><div class="tools">${partSizeCtl('shipExec')}</div></div>
-    <div class="shscroll"><table class="table shrank"><thead><tr><th class="num">อันดับ</th><th>สังกัด</th><th class="shstack"></th>${BRAND_KEYS.map(k => `<th class="num"><span class="thb">${brandIc(k)}${BRANDS[k].label}</span></th>`).join('')}<th class="num sum">รวม (ชิ้น)</th><th class="num pct">สัดส่วน</th><th class="num">ส่งคืน</th></tr></thead><tbody>${rows}</tbody>
-    <tfoot><tr><td></td><th scope="row">รวมทั้งเขต</th><td class="shstack"></td>${BRAND_KEYS.map(k => `<td class="num">${cell(k, r.brands[k].qty)}</td>`).join('')}<td class="num sum">${fmtInt(r.total)}</td><td class="num pct">${r.total ? fmtPct(100) : '—'}</td><td class="num back">${r.returns.total == null ? '—' : fmtInt(r.returns.total)}</td></tr></tfoot></table></div>`;
+    <div class="shrankhead"><h3>${own ? own.title : 'อันดับ ปจ. ตามจำนวนชิ้นงานคงค้าง'}</h3><span><i class="shopee"></i>Shopee<i class="tiktok"></i>TikTok</span><div class="tools">${partSizeCtl('shipExec')}</div></div>
+    <div class="shscroll"><table class="table shrank"><thead><tr><th class="num">อันดับ</th><th>${own ? 'ที่ทำการ' : 'สังกัด'}</th><th class="shstack"></th>${BRAND_KEYS.map(k => `<th class="num"><span class="thb">${brandIc(k)}${BRANDS[k].label}</span></th>`).join('')}<th class="num sum">รวม (ชิ้น)</th><th class="num pct">สัดส่วน</th><th class="num">ส่งคืน</th></tr></thead><tbody>${rows}</tbody>
+    <tfoot><tr><td></td><th scope="row">${own ? 'รวม ' + AREA : 'รวมทั้งเขต'}</th><td class="shstack"></td>${BRAND_KEYS.map(k => `<td class="num">${cell(k, r.brands[k].qty)}</td>`).join('')}<td class="num sum">${fmtInt(r.total)}</td><td class="num pct">${r.total ? fmtPct(100) : '—'}</td><td class="num back">${r.returns.total == null ? '—' : fmtInt(r.returns.total)}</td></tr></tfoot></table></div>`;
+}
+
+const RANKED = 15;
+/** Rows of the ranking for one province office: its own offices instead of the province offices. */
+function officeRank(r) {
+  const back = new Map(r.returns.offices.map(o => [o.code, o.total])), top = r.offices.slice(0, RANKED), max = top[0]?.total || 1;
+  const cell = (k, n) => (r.brands[k].qty == null ? '—' : fmtInt(n));
+  return {
+    title: r.offices.length > RANKED ? `${RANKED} ที่ทำการที่คงค้างสูงสุด` : 'อันดับที่ทำการตามจำนวนชิ้นงานคงค้าง',
+    rows: top.map((o, i) => `<tr><td class="num"><span class="rank">${i + 1}</span></td><th scope="row">${esc(officeName(o))}<small>${esc(o.code)}</small></th>
+    <td class="shstack"><div style="width:${(o.total / max) * 100}%">${BRAND_KEYS.filter(k => o[k]).map(k => `<i class="${k}" style="flex:${o[k]}" title="${BRANDS[k].label} ${fmtInt(o[k])} ชิ้น"></i>`).join('')}</div></td>
+    ${BRAND_KEYS.map(k => `<td class="num ${k}">${cell(k, o[k])}</td>`).join('')}<td class="num sum">${fmtInt(o.total)}</td><td class="num pct">${share(o.total, r.total)}</td><td class="num back">${r.returns.total == null ? '—' : fmtInt(back.get(o.code) || 0)}</td></tr>`).join('')
+  };
 }
 
 function drawProvinces() {
@@ -138,7 +154,7 @@ export function initShippers({ csvDownload, addFiles }) {
       ...BRAND_KEYS.map(k => cell(r.returns, back.get(o.code), k)), r.returns.total == null ? '' : back.get(o.code)?.total ?? 0, parentOf(o.code)];
     const rows = r.provinces.flatMap(p => [...p.offices, ...(view.all ? p.idle : p.idle.filter(o => back.has(o.code)))].map(o => { known.add(o.code); return line(o, o); }));
     rows.push(...r.returns.offices.filter(o => !known.has(o.code)).map(o => line(o, null))); // to send back only, and not on the office list
-    csvDownload(`shopee-tiktok-${view.date}.csv`, [
+    csvDownload(`${view.area ? 'chiangmai-' : ''}shopee-tiktok-${view.date}.csv`, [
       ['สังกัด', 'รหัสที่ทำการ', 'ชื่อที่ทำการ', 'คงค้าง Shopee (ชิ้น)', 'คงค้าง TikTok (ชิ้น)', 'คงค้างรวม (ชิ้น)', 'ส่งคืน Shopee (ชิ้น)', 'ส่งคืน TikTok (ชิ้น)', 'ส่งคืนรวม (ชิ้น)', 'ปณ.ควบคุมดูแล'],
       ...rows,
       ['รวมทั้งหมด', '', '', ...[r, r.returns].flatMap(x => [...BRAND_KEYS.map(k => x.brands[k].qty ?? ''), x.total ?? ''])]

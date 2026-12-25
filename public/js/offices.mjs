@@ -11,12 +11,14 @@ const LIST = {
   'ปจ.แม่ฮ่องสอน': '58000 แม่ฮ่องสอน|58110 แม่สะเรียง|58120 แม่ลาน้อย|58130 ปาย|58140 ขุนยวม|58150 ปางมะผ้า',
 };
 // Service counters (เคาน์เตอร์บริการไปรษณีย์, คปณ.): code|name|office that supervises it. Their codes say nothing about the province.
+// 00152 was given by the user without a name: the name in the report data is shown.
 const COUNTER_LIST = `
 00052|ตลาดดอยเวา|ปณ.แม่สาย
 00060|นิคมอุตสาหกรรมลำพูน|ปจ.ลำพูน
 00095|มหาวิทยาลัยพะเยา|ปจ.พะเยา
 00096|มหาวิทยาลัยแม่ฟ้าหลวง|ปณ.บ้านดู่
 00111|ศูนย์ราชการลำปาง|ปจ.ลำปาง
+00152||ปจ.เชียงใหม่
 00171|ท่าอากาศยานแม่ฟ้าหลวงเชียงราย|ปจ.เชียงราย
 00174|GCS เชียงใหม่|ปจ.เชียงใหม่
 00187|เซ็นทรัล เฟสติวัล เชียงใหม่|ปจ.เชียงใหม่
@@ -43,11 +45,21 @@ export const COUNTERS = new Map(COUNTER_LIST.trim().split('\n').map(line => {
   const [code, name, parent] = line.split('|');
   for (const [province, list] of PROVINCE_OFFICES) {
     const own = parent === province ? list[0] : list.find(o => 'ปณ.' + o.name === parent); // the first office is the province office itself
-    if (own) return [code, { code, name: 'คปณ.' + name, parent, parentCode: own.code, province }];
+    if (own) return [code, { code, name: name && 'คปณ.' + name, parent, parentCode: own.code, province }];
   }
   throw new Error('No supervising office for ' + code);
 }));
 export const OFFICE_NAMES = new Map([...[...PROVINCE_OFFICES.values()].flat(), ...COUNTERS.values()].map(o => [o.code, o.name]));
+/** The province office with its own set of menus. An admin can add offices to it, but only codes that belong to no other province office. */
+export const AREA = 'ปจ.เชียงใหม่';
+const added = new Map();
+export const addedOffices = () => [...added.values()];
+/** list: [{ code, name }] as saved by the admin. A code that is on the official lists by now keeps its official place. */
+export function setAddedOffices(list) {
+  added.clear();
+  for (const o of list || []) if (!OFFICE_NAMES.has(o.code)) added.set(o.code, { code: o.code, name: o.name || '', province: AREA });
+}
+export const isAdded = code => added.has(code);
 /** The office that supervises a counter, '' for an ordinary office. */
 export const parentOf = code => COUNTERS.get(code)?.parent || '';
 /** A counter code without its leading zeros (Excel stored it as a number) is completed; any other code stays as written. */

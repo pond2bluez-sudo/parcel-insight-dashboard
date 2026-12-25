@@ -64,3 +64,12 @@ CREATE TABLE IF NOT EXISTS auto_rounds (
   reported_at TEXT NOT NULL,                     -- server time (UTC ISO-8601)
   PRIMARY KEY(machine_id, round_at, started_by)
 );
+
+-- Offices an admin added to the menus of one province office, on top of the lists in public/js/offices.mjs.
+CREATE TABLE IF NOT EXISTS area_offices (
+  area TEXT NOT NULL,                            -- ปจ.เชียงใหม่
+  code TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  added_at TEXT NOT NULL,                        -- UTC ISO-8601
+  PRIMARY KEY(area, code)
+);

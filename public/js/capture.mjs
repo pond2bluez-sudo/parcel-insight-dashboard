@@ -2,7 +2,7 @@
 // The section is copied into an off-screen frame with the page's own CSS and fonts, then drawn through an
 // SVG image. Everything happens in the browser: no report data is sent anywhere.
 const $ = id => document.getElementById(id);
-const SHEET = { movement: 1080 }; // menus drawn at one fixed width, so that the text in the image is equally large from any screen
+const SHEET = { movement: 1080, 'cm:movement': 1080 }; // menus drawn at one fixed width, so that the text in the image is equally large from any screen
 const SKIP = '.topactions, .toolbar, .uploadbox, .tools, .topgroups, .pager, .hidden, script';
 
 let assets; // css + fonts, loaded once
@@ -30,7 +30,7 @@ function loadAssets() {
 }
 
 const main = () => document.querySelector('.main');
-const NAMES = { shipTotals: 'การ์ดยอดรวม Shopee / TikTok', shipExec: 'สรุปสำหรับผู้บริหาร และอันดับ ปจ.', shipTop: 'Top 10 Shopee และ TikTok', shipProv: 'ปณ. ปลายทาง แยกตามสังกัด ปจ.', kpis: 'ตัวชี้วัดหลัก (KPI)', execCard: 'สรุปสำหรับผู้บริหาร · Executive Summary', breakdown: 'สรุปตามช่วงวันคงค้าง', trendGrid: 'แนวโน้มระหว่างวัน', officeCard: 'ตารางที่ทำการคงค้าง' };
+const NAMES = { shipTotals: 'การ์ดยอดรวม Shopee / TikTok', shipExec: 'สรุปสำหรับผู้บริหาร และตารางอันดับ', shipTop: 'Top 10 Shopee และ TikTok', shipProv: 'ปณ. ปลายทาง แยกตามสังกัด ปจ.', kpis: 'ตัวชี้วัดหลัก (KPI)', execCard: 'สรุปสำหรับผู้บริหาร · Executive Summary', breakdown: 'สรุปตามช่วงวันคงค้าง', trendGrid: 'แนวโน้มระหว่างวัน', officeCard: 'ตารางที่ทำการคงค้าง' };
 const textOf = h => [...h.childNodes].map(n => (n.nodeType === 3 || !n.matches?.('i, svg')) && n.textContent.trim()).find(Boolean);
 const title = el => [...el.querySelectorAll('h2')].map(textOf).find(Boolean) || el.querySelector('.bdtag')?.textContent.trim() || 'ส่วนรายงาน';
 /**
@@ -173,7 +173,7 @@ export function initCapture({ menus, current, showMenu, info, toast, allRows }) 
         pages.push(await drawMenu(key, css));
       }
       const made = [];
-      if (joined && pages.length > 1) made.push({ ...await toPng(pages), file: info().file.replace(/^QMS_[a-z]+_/, 'QMS_combined_') + '.png', label: pages.map(p => p.label).join(' + ') });
+      if (joined && pages.length > 1) made.push({ ...await toPng(pages), file: info().file.replace(/^QMS_[a-z-]+_/, 'QMS_combined_') + '.png', label: pages.map(p => p.label).join(' + ') });
       else for (const p of pages) made.push({ ...await toPng([p]), file: p.file, label: p.label });
       if (id !== run) return;
       results = made; urls = made.map(r => URL.createObjectURL(r.blob));

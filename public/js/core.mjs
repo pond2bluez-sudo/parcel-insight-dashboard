@@ -1,7 +1,7 @@
 // Parcel Insight — shared report logic (browser, Worker and tests).
 // All times are Asia/Bangkok wall-clock values (UTC+7, no daylight saving).
 
-import { COUNTERS, OFFICE_NAMES, PROVINCE_OFFICES, officeCode } from './offices.mjs';
+import { AREA, COUNTERS, OFFICE_NAMES, PROVINCE_OFFICES, addedOffices, isAdded, officeCode } from './offices.mjs';
 
 // Shopee / TikTok reports arrive as one Excel file per customer code. The file itself does not carry the code.
 export const BRANDS = { shopee: { label: 'Shopee' }, tiktok: { label: 'TikTok' } };
@@ -22,7 +22,18 @@ const PROVINCES = [['50', 'ปจ.เชียงใหม่'], ['51', 'ปจ.
 export const NO_PROVINCE = 'ไม่พบสังกัด';
 export function provinceOf(code) {
   const c = String(code ?? '').trim();
-  return COUNTERS.get(c)?.province || (/^\d{5}$/.test(c) && PROVINCES.find(p => c.startsWith(p[0]))?.[1]) || NO_PROVINCE;
+  return COUNTERS.get(c)?.province || (/^\d{5}$/.test(c) && PROVINCES.find(p => c.startsWith(p[0]))?.[1]) || (isAdded(c) && AREA) || NO_PROVINCE;
+}
+/** The same sets with only the offices of the area and their own totals. The stored sets are not changed; an unusable total stays unusable. */
+export function areaUploads(uploads) {
+  return uploads.map(u => {
+    const offices = (u.offices || []).filter(o => provinceOf(o.code) === AREA);
+    return {
+      ...u, offices, officeCount: offices.length,
+      totalQty: u.totalQty == null ? null : offices.reduce((s, o) => s + o.qty, 0),
+      totalAmount: u.totalAmount == null ? null : Math.round(offices.reduce((s, o) => s + (o.amount || 0), 0) * 100) / 100
+    };
+  });
 }
 
 // The internal key stays 'movement' (stored data and the database constraint use it).
@@ -443,7 +454,7 @@ export function shipperReport(uploads, at = '') {
   if (!main.dataAt && !returns.dataAt) return null;
   const provinces = [...PROVINCES.map(p => p[1]), NO_PROVINCE].map(name => {
     const own = main.offices.filter(o => o.province === name), sum = k => own.reduce((t, o) => t + o[k], 0);
-    const listed = PROVINCE_OFFICES.get(name) || [], counters = [...COUNTERS.values()].filter(c => c.province === name), busy = new Set(own.map(o => o.code));
+    const listed = PROVINCE_OFFICES.get(name) || [], counters = [...COUNTERS.values(), ...addedOffices()].filter(c => c.province === name), busy = new Set(own.map(o => o.code));
     // offices on the official list with nothing outstanding
     const idle = [...listed, ...counters].filter(o => !busy.has(o.code)).map(o => ({ code: o.code, name: o.name, province: name, shopee: 0, tiktok: 0, total: 0 }));
     return { name, prefix: PROVINCES.find(p => p[1] === name)?.[0] || '', offices: own, idle, listed: listed.length, counters: counters.length, shopee: sum('shopee'), tiktok: sum('tiktok'), total: sum('total') };

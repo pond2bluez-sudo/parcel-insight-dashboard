@@ -1,7 +1,8 @@
 import {
-  CATEGORIES, MAX_ROWS, isDate, isDateTime, validGroup, normalizeGroup, summarize, detectColumns, addDays
+  CATEGORIES, MAX_ROWS, isDate, isDateTime, validGroup, normalizeGroup, summarize, detectColumns, addDays, bangkokNow, provinceOf, NO_PROVINCE
 } from './public/js/core.mjs';
 import { duplicateLevel, setKey } from './public/js/checks.mjs';
+import { AREA } from './public/js/offices.mjs';
 
 // Tables are created on demand (Workers Builds deploys code only and does not run D1 migrations).
 // The legacy `snapshots` / `snapshot_chunks` tables are never modified; their rows are read as hourly history.
@@ -28,7 +29,8 @@ const SCHEMA = [
     UNIQUE(category, aging_group, report_date, data_at)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_report_uploads_date ON report_uploads(report_date, data_at)`,
-  `CREATE TABLE IF NOT EXISTS auto_rounds (machine_id TEXT NOT NULL, round_at TEXT NOT NULL, started_by TEXT NOT NULL, machine TEXT NOT NULL DEFAULT '', version TEXT NOT NULL DEFAULT '', site TEXT NOT NULL DEFAULT '', level TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', ended TEXT NOT NULL DEFAULT '', next_at TEXT, items_json TEXT NOT NULL DEFAULT '[]', reported_at TEXT NOT NULL, PRIMARY KEY(machine_id, round_at, started_by))`
+  `CREATE TABLE IF NOT EXISTS auto_rounds (machine_id TEXT NOT NULL, round_at TEXT NOT NULL, started_by TEXT NOT NULL, machine TEXT NOT NULL DEFAULT '', version TEXT NOT NULL DEFAULT '', site TEXT NOT NULL DEFAULT '', level TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', ended TEXT NOT NULL DEFAULT '', next_at TEXT, items_json TEXT NOT NULL DEFAULT '[]', reported_at TEXT NOT NULL, PRIMARY KEY(machine_id, round_at, started_by))`,
+  `CREATE TABLE IF NOT EXISTS area_offices (area TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', added_at TEXT NOT NULL, PRIMARY KEY(area, code))`
 ];
 const schemaReady = new WeakMap();
 function ensureSchema(env) {
@@ -82,6 +84,15 @@ async function route(request, env, url) {
   if (p === '/api/rounds' && (m === 'GET' || m === 'POST')) {
     if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
     return m === 'GET' ? readRounds(env) : saveRound(request, env);
+  }
+  if (p === '/api/area' && m === 'GET') return readArea(env); // every viewer needs the codes to draw the menus of the area
+  if (p === '/api/area' && m === 'POST') {
+    if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
+    return saveArea(request, env);
+  }
+  if (p === '/api/area/found' && m === 'GET') {
+    if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
+    return readFound(env);
   }
   return json({ error: 'ไม่พบ API' }, 404);
 }
@@ -294,6 +305,35 @@ async function saveRound(request, env) {
 async function readRounds(env) {
   const rows = await env.DB.prepare('SELECT * FROM auto_rounds ORDER BY round_at DESC, reported_at DESC LIMIT 200').all();
   return json({ rounds: rows.results.map(r => ({ machineId: r.machine_id, machine: r.machine, version: r.version, site: r.site, roundAt: r.round_at, by: r.started_by, level: r.level, text: r.summary, ended: r.ended, nextAt: r.next_at, items: JSON.parse(r.items_json), reportedAt: r.reported_at })) });
+}
+
+/* ---------- offices an admin added to the area (ปจ.เชียงใหม่) ---------- */
+const AREA_MAX = 200, FOUND_DAYS = 14;
+async function readArea(env) {
+  const rows = await env.DB.prepare('SELECT code, name, added_at AS addedAt FROM area_offices WHERE area = ? ORDER BY code').bind(AREA).all();
+  return json({ area: AREA, offices: rows.results });
+}
+/** { add: { code, name } } or { remove: code }. Answers with the new list. */
+async function saveArea(request, env) {
+  let input;
+  try { input = await request.json(); } catch { return json({ error: 'ข้อมูลไม่ถูกต้อง' }, 400); }
+  const { add, remove } = input || {}, code = String(add?.code ?? remove ?? '').trim();
+  if (!/^\d{5}$/.test(code)) return json({ error: 'รหัสที่ทำการต้องเป็นตัวเลข 5 หลัก' }, 400);
+  if (add) {
+    const province = provinceOf(code);
+    if (province === AREA) return json({ error: `รหัส ${code} อยู่ใน ${AREA} อยู่แล้ว` }, 409);
+    if (province !== NO_PROVINCE) return json({ error: `รหัส ${code} อยู่ในสังกัด ${province} จึงเพิ่มเข้า ${AREA} ไม่ได้` }, 409);
+    const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM area_offices WHERE area = ? AND code <> ?').bind(AREA, code).first();
+    if (n >= AREA_MAX) return json({ error: `เพิ่มได้ไม่เกิน ${AREA_MAX} ที่ทำการ` }, 409);
+    await env.DB.prepare('INSERT INTO area_offices (area, code, name, added_at) VALUES (?, ?, ?, ?) ON CONFLICT(area, code) DO UPDATE SET name = excluded.name').bind(AREA, code, String(add.name ?? '').trim().slice(0, 120), new Date().toISOString()).run();
+  } else await env.DB.prepare('DELETE FROM area_offices WHERE area = ? AND code = ?').bind(AREA, code).run();
+  return readArea(env);
+}
+/** Every office in the report data of the last two weeks, with the day it was last seen. */
+async function readFound(env) {
+  const rows = await env.DB.prepare(`SELECT json_extract(o.value, '$.code') AS code, MAX(json_extract(o.value, '$.name')) AS name, MAX(u.report_date) AS lastDate
+    FROM report_uploads u, json_each(u.offices_json) o WHERE u.report_date >= ? GROUP BY 1 ORDER BY 1`).bind(addDays(bangkokNow().date, 1 - FOUND_DAYS)).all();
+  return json({ days: FOUND_DAYS, offices: rows.results });
 }
 
 /* ---------- storage: usage and delete by report-date range ---------- */

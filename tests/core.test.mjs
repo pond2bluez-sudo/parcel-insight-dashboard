@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {
   buildPoints, trendRows, daySummary, comparePoints, summarize, extractRecords, parseQuantity, thaiDate, bangkokNow,
   officeComparison, scopeUploads, normalizeGroup, minutesFrom, timeLabel, groupSnapshot, mergeOffices, officeOverview,
-  shipperReport, validGroup, provinceOf, groupLabel, comboLabel
+  shipperReport, validGroup, provinceOf, groupLabel, comboLabel, areaUploads
 } from '../public/js/core.mjs';
-import { COUNTERS, OFFICE_NAMES, parentOf } from '../public/js/offices.mjs';
+import { COUNTERS, OFFICE_NAMES, parentOf, setAddedOffices } from '../public/js/offices.mjs';
 
 const D = '2026-12-21';
 const up = (time, qty, extra = {}) => ({ id: time, source: 'upload', category: 'return', group: '1-4', reportDate: D, dataAt: `${D}T${time}`, totalQty: qty, totalAmount: null, offices: [], ...extra });
@@ -329,7 +329,7 @@ test('Shopee / TikTok: province offices come in postcode order', () => {
 });
 
 test('service counters (คปณ. 00xxx) belong to the office that supervises them', () => {
-  assert.equal(COUNTERS.size, 24);
+  assert.equal(COUNTERS.size, 25);
   for (const c of COUNTERS.values()) assert.ok(OFFICE_NAMES.has(c.parentCode) && !c.parentCode.startsWith('00'), c.code);
   assert.deepEqual([parentOf('00052'), parentOf('00446'), parentOf('00060'), parentOf('57130')], ['ปณ.แม่สาย', 'ปณ.เชียงคำ', 'ปจ.ลำพูน', '']);
   assert.deepEqual(['00052', '00446', '00395', '00111', '00999'].map(provinceOf), ['ปจ.เชียงราย', 'ปจ.พะเยา', 'ปจ.น่าน', 'ปจ.ลำปาง', 'ไม่พบสังกัด']);
@@ -346,4 +346,20 @@ test('a counter code that lost its leading zeros in Excel is restored; other cod
   const s = summarize([{ line: 2, code: '52', name: 'ก', qty: 3 }, { line: 3, code: '00052', name: 'ก', qty: 4 }, { line: 4, code: '53', name: 'ข', qty: 1 }, { line: 5, code: '57130', name: 'ค', qty: 2 }], { category: 'movement' });
   assert.deepEqual(s.offices.map(o => [o.code, o.qty]), [['00052', 7], ['57130', 2], ['53', 1]]);
   assert.equal(s.totalQty, 10);
+});
+
+/* ---------- menus of ปจ.เชียงใหม่ ---------- */
+test('area: 50xxx and the listed counters, other provinces left out, totals are its own', () => {
+  const set = { category: 'cod', group: '1', dataAt: '2026-12-25T09:00', reportDate: '2026-12-25', totalQty: 150, totalAmount: 1500.3, officeCount: 5,
+    offices: [{ code: '50000', name: 'ก', qty: 10, amount: 100.1 }, { code: '51000', name: 'ข', qty: 100, amount: 1000 }, { code: '00187', name: 'ค', qty: 5, amount: 50.1 }, { code: '00052', name: 'ง', qty: 30, amount: 300 }, { code: '00777', name: 'จ', qty: 5, amount: 50.1 }] };
+  const cut = () => { const [u] = areaUploads([set]); return [u.offices.map(o => o.code).join(), u.totalQty, u.totalAmount, u.officeCount]; };
+  assert.deepEqual(cut(), ['50000,00187', 15, 150.2, 2]);
+  setAddedOffices([{ code: '00777', name: 'จ' }, { code: '51000', name: 'ข' }]); // a code of another province office keeps its place
+  try { assert.deepEqual(cut(), ['50000,00187,00777', 20, 200.3, 3]); assert.equal(provinceOf('51000'), 'ปจ.ลำพูน'); } finally { setAddedOffices([]); }
+  assert.equal(set.totalQty, 150); assert.equal(set.offices.length, 5);
+  for (const c of ['00174', '00187', '00263', '00292', '00258', '00337', '00443', '00445', '00152']) assert.equal(provinceOf(c), 'ปจ.เชียงใหม่', c);
+});
+test('area: an unusable total stays unusable, and a set without its offices is a true 0', () => {
+  const [bad, none] = areaUploads([{ totalQty: null, totalAmount: null, offices: [] }, { totalQty: 9, totalAmount: null, offices: [{ code: '57000', qty: 9 }] }]);
+  assert.deepEqual([bad.totalQty, none.totalQty, none.totalAmount], [null, 0, null]);
 });
