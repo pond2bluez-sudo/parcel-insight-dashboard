@@ -32,7 +32,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS auto_rounds (machine_id TEXT NOT NULL, round_at TEXT NOT NULL, started_by TEXT NOT NULL, machine TEXT NOT NULL DEFAULT '', version TEXT NOT NULL DEFAULT '', site TEXT NOT NULL DEFAULT '', level TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', ended TEXT NOT NULL DEFAULT '', next_at TEXT, items_json TEXT NOT NULL DEFAULT '[]', reported_at TEXT NOT NULL, PRIMARY KEY(machine_id, round_at, started_by))`,
   `CREATE TABLE IF NOT EXISTS area_offices (area TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', added_at TEXT NOT NULL, PRIMARY KEY(area, code))`,
   `CREATE TABLE IF NOT EXISTS area_edits (area TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', hidden INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY(area, code))`,
-  `CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`
+  `CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS upload_keys (machine_id TEXT PRIMARY KEY, machine TEXT NOT NULL DEFAULT '', key_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, used_at TEXT)`
 ];
 const schemaReady = new WeakMap();
 function ensureSchema(env) {
@@ -61,15 +62,16 @@ export default {
 
 async function route(request, env, url) {
   const p = url.pathname, m = request.method;
-  if (p === '/api/session' && m === 'GET') return json({ admin: await isAdmin(request, env) });
+  if (p === '/api/session' && m === 'GET') return json({ admin: await isAdmin(request, env), ...((await sender(request, env)) ? { sender: true } : {}) });
   if (p === '/api/login' && m === 'POST') return login(request, env);
   if (p === '/api/logout' && m === 'POST') return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': '__Host-parcel_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict' } });
   if (p === '/api/day' && m === 'GET') return readDay(url, env);
   if (p === '/api/dates' && m === 'GET') return readDates(env);
   if (p === '/api/latest' && m === 'GET') return readLatest(url, env);
   if (p === '/api/upload' && m === 'POST') {
-    if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
-    return saveUpload(request, env);
+    if (await isAdmin(request, env)) return saveUpload(request, env);
+    const from = await sender(request, env);
+    return from ? saveUpload(request, env, from) : json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
   }
   if (p === '/api/delete' && m === 'POST') {
     if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
@@ -84,8 +86,14 @@ async function route(request, env, url) {
     return purgeRange(request, env);
   }
   if (p === '/api/rounds' && (m === 'GET' || m === 'POST')) {
+    const admin = await isAdmin(request, env), from = !admin && m === 'POST' ? await sender(request, env) : null;
+    if (!admin && !from) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
+    return m === 'GET' ? readRounds(env) : saveRound(request, env, from);
+  }
+  if (['/api/keys', '/api/keys/revoke'].includes(p)) {
     if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
-    return m === 'GET' ? readRounds(env) : saveRound(request, env);
+    if (p === '/api/keys' && m === 'GET') return json({ keys: await readKeys(env) });
+    if (m === 'POST') return p === '/api/keys' ? allowMachine(request, env) : revokeMachine(request, env);
   }
   if (p === '/api/rounds/main' && m === 'POST') {
     if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
@@ -153,6 +161,49 @@ async function login(request, env) {
   await env.DB.prepare('DELETE FROM auth_attempts WHERE ip_key = ?').bind(ipKey).run();
   const token = await sessionToken(adminUser(env), env);
   return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Set-Cookie': `__Host-parcel_session=${token}; Path=/; Max-Age=43200; HttpOnly; Secure; SameSite=Strict` } });
+}
+
+/* ---------- computers that send their own rounds ---------- */
+// An admin allows a computer once, from the extension on that computer. It then holds a random key; only the hash is stored here.
+// The key can add a new set that was read from QMS just now and tell how its rounds went. Everything else stays with a signed-in admin.
+const KEYS_MAX = 20, SEND_LATE = 4 * 3600e3, SEND_EARLY = 10 * 60e3; // readings wait up to 3 hours in the extension
+const hashOf = async key => encBytes(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key))));
+async function sender(request, env) {
+  const key = request.headers.get('X-Upload-Key') || '';
+  if (!/^[\w-]{43}$/.test(key)) return null;
+  const row = await env.DB.prepare('SELECT machine_id AS machineId, used_at AS usedAt FROM upload_keys WHERE key_hash = ?').bind(await hashOf(key)).first();
+  if (row && (!row.usedAt || Date.now() - Date.parse(row.usedAt) > 60e3)) await env.DB.prepare('UPDATE upload_keys SET used_at = ? WHERE machine_id = ?').bind(new Date().toISOString(), row.machineId).run();
+  return row || null;
+}
+async function readKeys(env) {
+  return (await env.DB.prepare('SELECT machine_id AS machineId, machine, created_at AS createdAt, used_at AS usedAt FROM upload_keys ORDER BY created_at').all()).results;
+}
+const isMachineId = v => typeof v === 'string' && /^[\w-]{8,40}$/.test(v);
+const machineIdOf = async request => { try { const input = await request.json(); return isMachineId(input?.machineId) ? input : null; } catch { return null; } };
+async function allowMachine(request, env) {
+  const input = await machineIdOf(request);
+  if (!input) return json({ error: 'ข้อมูลของเครื่องไม่ถูกต้อง' }, 400);
+  const others = await env.DB.prepare('SELECT COUNT(*) AS n FROM upload_keys WHERE machine_id <> ?').bind(input.machineId).first();
+  if (others.n >= KEYS_MAX) return json({ error: `อนุญาตได้ไม่เกิน ${KEYS_MAX} เครื่อง กรุณายกเลิกสิทธิ์เครื่องที่ไม่ใช้แล้วก่อน` }, 409);
+  const key = encBytes(crypto.getRandomValues(new Uint8Array(32)));
+  await env.DB.prepare('INSERT OR REPLACE INTO upload_keys (machine_id, machine, key_hash, created_at, used_at) VALUES (?, ?, ?, ?, NULL)')
+    .bind(input.machineId, typeof input.machine === 'string' ? input.machine.trim().slice(0, 40) : '', await hashOf(key), new Date().toISOString()).run();
+  return json({ ok: true, key }); // shown to that computer this one time
+}
+async function revokeMachine(request, env) {
+  const input = await machineIdOf(request);
+  if (!input) return json({ error: 'ข้อมูลของเครื่องไม่ถูกต้อง' }, 400);
+  const r = await env.DB.prepare('DELETE FROM upload_keys WHERE machine_id = ?').bind(input.machineId).run();
+  return json({ ok: true, revoked: r.meta?.changes ?? null });
+}
+/** Why a computer may not save this set by itself, or ''. */
+function notOwn(input) {
+  const { reportDate, dataAt, fileName, replace } = input || {}, age = isDateTime(dataAt) ? Date.now() + 7 * 3600e3 - Date.parse(dataAt + ':00Z') : NaN;
+  if (replace) return 'การบันทึกทับชุดเดิมต้องเข้าสู่ระบบผู้ดูแล';
+  if (!String(fileName || '').startsWith('QMS อัตโนมัติ ')) return 'การอัปโหลดไฟล์เองต้องเข้าสู่ระบบผู้ดูแล';
+  if (age < -SEND_EARLY) return 'เวลาของข้อมูลเร็วกว่าเวลาจริง กรุณาตรวจนาฬิกาของเครื่องที่ส่ง';
+  if (!(age <= SEND_LATE) || reportDate !== dataAt.slice(0, 10)) return 'เครื่องที่ส่งเองส่งได้เฉพาะข้อมูลที่เพิ่งอ่านจาก QMS ข้อมูลย้อนหลังต้องเข้าสู่ระบบผู้ดูแล';
+  return '';
 }
 
 /* ---------- reading ---------- */
@@ -233,11 +284,14 @@ async function readLegacy(date, env) {
 }
 
 /* ---------- writing ---------- */
-async function saveUpload(request, env) {
+/** from: the computer that sends by itself, or null when an admin is signed in. */
+async function saveUpload(request, env, from = null) {
   const text = await request.text();
   if (new TextEncoder().encode(text).length > 5 * 1024 * 1024) return json({ error: 'ข้อมูลเกินขนาดที่กำหนด (5 MB)' }, 413);
   let input;
   try { input = JSON.parse(text); } catch { return json({ error: 'ข้อมูลไม่ถูกต้อง' }, 400); }
+  const refused = from ? notOwn(input) : '';
+  if (refused) return json({ error: refused }, 403);
   const { category, group = '', reportDate, dataAt, replace = false } = input || {};
   const cat = CATEGORIES[category];
   if (!cat) return json({ error: 'หมวดรายงานไม่ถูกต้อง' }, 400);
@@ -273,7 +327,7 @@ async function saveUpload(request, env) {
   if (duplicates.length) return json({ error: 'ข้อมูลเหมือนกับชุดที่บันทึกไว้แล้วทุกที่ทำการ', duplicates: duplicates.slice(0, 5).map(u => ({ category: u.category, group: u.group, reportDate: u.reportDate, dataAt: u.dataAt, totalQty: u.totalQty, officeCount: u.officeCount })) }, 409);
 
   const uploadedAt = new Date().toISOString();
-  const args = [category, group, reportDate, dataAt, uploadedAt, String(input.fileName || '').slice(0, 200), mode, sum.totalQty, sum.totalAmount, sum.rowCount, sum.offices.length, JSON.stringify(sum.warnings.slice(0, 50)), JSON.stringify(sum.offices), adminUser(env)];
+  const args = [category, group, reportDate, dataAt, uploadedAt, String(input.fileName || '').slice(0, 200), mode, sum.totalQty, sum.totalAmount, sum.rowCount, sum.offices.length, JSON.stringify(sum.warnings.slice(0, 50)), JSON.stringify(sum.offices), from ? 'auto' : adminUser(env)];
   await env.DB.prepare(`INSERT INTO report_uploads (category, aging_group, report_date, data_at, uploaded_at, file_name, count_mode, total_qty, total_amount, row_count, office_count, warnings_json, offices_json, updated_by)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(category, aging_group, report_date, data_at) DO UPDATE SET uploaded_at=excluded.uploaded_at, file_name=excluded.file_name, count_mode=excluded.count_mode,
@@ -293,14 +347,15 @@ async function deleteUpload(request, env) {
 /* ---------- automatic rounds: how each computer's reading and sending went (words only, no report data) ---------- */
 const ROUND_DAYS = 31;
 const ITEM_STATES = ['sent', 'same', 'error', 'refused', 'waiting', 'held', 'later', 'unread', 'skipped'];
-async function saveRound(request, env) {
+async function saveRound(request, env, from = null) {
   const raw = await request.text();
   if (raw.length > 32 * 1024) return json({ error: 'ข้อมูลเกินขนาดที่กำหนด' }, 413);
   let r;
   try { r = JSON.parse(raw); } catch { return json({ error: 'ข้อมูลไม่ถูกต้อง' }, 400); }
   const text = (v, n) => (typeof v === 'string' ? v.slice(0, n).trim() : '');
-  if (!/^[\w-]{8,40}$/.test(r?.machineId) || !isDateTime(r.roundAt) || !['timer', 'user', 'later'].includes(r.by) || !['good', 'part', 'bad', 'idle'].includes(r.level)
+  if (!isMachineId(r?.machineId) || !isDateTime(r.roundAt) || !['timer', 'user', 'later'].includes(r.by) || !['good', 'part', 'bad', 'idle'].includes(r.level)
     || (r.nextAt != null && !isDateTime(r.nextAt)) || !Array.isArray(r.items) || r.items.length > 40 || r.items.some(i => !ITEM_STATES.includes(i?.state))) return json({ error: 'ผลการทำงานไม่ถูกต้อง' }, 400);
+  if (from && from.machineId !== r.machineId) return json({ error: 'สิทธิ์นี้เป็นของเครื่องอื่น' }, 403);
   const items = r.items.map(i => ({ name: text(i.name, 80), state: i.state, qty: Number.isInteger(i.qty) ? i.qty : null, why: text(i.why, 300) }));
   await env.DB.batch([
     env.DB.prepare(`INSERT OR REPLACE INTO auto_rounds (machine_id, round_at, started_by, machine, version, site, level, summary, ended, next_at, items_json, reported_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -311,7 +366,7 @@ async function saveRound(request, env) {
 }
 async function readRounds(env) {
   const rows = await env.DB.prepare('SELECT * FROM auto_rounds ORDER BY round_at DESC, reported_at DESC LIMIT 200').all();
-  return json({ main: await mainMachine(env), rounds: rows.results.map(r => ({ machineId: r.machine_id, machine: r.machine, version: r.version, site: r.site, roundAt: r.round_at, by: r.started_by, level: r.level, text: r.summary, ended: r.ended, nextAt: r.next_at, items: JSON.parse(r.items_json), reportedAt: r.reported_at })) });
+  return json({ main: await mainMachine(env), keys: await readKeys(env), rounds: rows.results.map(r => ({ machineId: r.machine_id, machine: r.machine, version: r.version, site: r.site, roundAt: r.round_at, by: r.started_by, level: r.level, text: r.summary, ended: r.ended, nextAt: r.next_at, items: JSON.parse(r.items_json), reportedAt: r.reported_at })) });
 }
 
 /* ---------- the main computer: the one that reads QMS at the set times; the others stand by for it ---------- */

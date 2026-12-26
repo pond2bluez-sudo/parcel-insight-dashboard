@@ -90,3 +90,12 @@ CREATE TABLE IF NOT EXISTS app_settings (
   value TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- Computers an admin allowed to send their own rounds without a sign-in. The key itself is only on that computer.
+CREATE TABLE IF NOT EXISTS upload_keys (
+  machine_id TEXT PRIMARY KEY,                   -- random id made by the extension
+  machine TEXT NOT NULL DEFAULT '',
+  key_hash TEXT NOT NULL UNIQUE,                 -- SHA-256 of the key
+  created_at TEXT NOT NULL,                      -- UTC ISO-8601
+  used_at TEXT
+);

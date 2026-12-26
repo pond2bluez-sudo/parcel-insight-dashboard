@@ -218,7 +218,7 @@ test('automatic rounds: admin only, checked, one row per computer and round, old
   assert.equal((await call('rounds', { ...round, by: 'later', roundAt: '2020-01-01T08:30', items: [{ name: 'COD', state: 'later' }] })).status, 200); env.DB.raw.prepare("DELETE FROM auto_rounds WHERE started_by = 'later'").run();
   assert.equal((await call('rounds', { ...round, level: 'good' })).status, 200); // told again after a resend
   assert.equal((await call('rounds', { ...round, machineId: 'efgh-5678', nextAt: null, items: [] })).status, 200);
-  for (const bad of [{ machineId: '<b>' }, { roundAt: 'x' }, { by: 'x' }, { level: 'x' }, { nextAt: 'x' }, { items: 'x' }, { items: [{ state: '<i>' }] }, { items: [null] }]) assert.equal((await call('rounds', { ...round, ...bad })).status, 400, JSON.stringify(bad));
+  for (const bad of [{ machineId: '<b>' }, { machineId: undefined }, { roundAt: 'x' }, { by: 'x' }, { level: 'x' }, { nextAt: 'x' }, { items: 'x' }, { items: [{ state: '<i>' }] }, { items: [null] }]) assert.equal((await call('rounds', { ...round, ...bad })).status, 400, JSON.stringify(bad));
   assert.equal((await call('rounds', { ...round, text: 'x'.repeat(40000) })).status, 413);
   const got = (await call('rounds')).data.rounds;
   assert.equal(got.length, 2);
@@ -306,4 +306,43 @@ test('main computer: cmpost at first, others stand by while it is on duty and st
   assert.equal((await call('rounds/main', { machine: ' ' })).status, 400);
   assert.equal((await call('rounds/main', { machine: 'อีกเครื่อง' })).data.main, 'อีกเครื่อง');
   assert.equal((await turn('อีกเครื่อง')).role, 'main'); assert.equal((await turn('cmpost')).role, 'backup'); assert.equal((await call('rounds')).data.main, 'อีกเครื่อง');
+});
+
+test('a computer allowed once sends its own rounds without a sign-in, and nothing else', async () => {
+  const at = min => new Date(Date.now() + 7 * 3600e3 + min * 60e3).toISOString().slice(0, 16), now = at(0), day = now.slice(0, 10), kept = cookie;
+  const send = async (path, body, key, method) => { const r = await worker.fetch(new Request('https://t.local/api/' + path, { method: method || (body ? 'POST' : 'GET'), headers: { 'Content-Type': 'application/json', ...(key ? { 'X-Upload-Key': key } : {}) }, body: body ? JSON.stringify(body) : undefined }), env); return { status: r.status, data: await r.json() }; };
+  const set = { category: 'return', group: '5', reportDate: day, dataAt: now, fileName: `QMS อัตโนมัติ ${now.replace('T', ' ')} (ประมวลผล 08:30)`, hasAmount: false, records: rec(7, '50000') };
+  const round = { machineId: 'main-0001', machine: 'cmpost', version: '0.9.0', roundAt: now, by: 'timer', site: 'Intranet', level: 'good', text: '', ended: '', nextAt: at(60), items: [] };
+  cookie = '';
+  assert.equal((await call('keys', { machineId: 'main-0001', machine: 'cmpost' })).status, 401); assert.equal((await call('keys')).status, 401); assert.equal((await call('keys/revoke', { machineId: 'main-0001' })).status, 401);
+  cookie = kept;
+  if (!(await call('session')).data.admin) await call('login', { username: 'tester', password: 'local-test-only' });
+  for (const bad of [{}, { machineId: '<b>' }, { machineId: 'x' }]) assert.equal((await call('keys', bad)).status, 400);
+  const key = (await call('keys', { machineId: 'main-0001', machine: 'cmpost' })).data.key;
+  assert.match(key, /^[\w-]{43}$/);
+  assert.ok(!JSON.stringify(env.DB.raw.prepare('SELECT * FROM upload_keys').all()).includes(key)); // only its hash is stored
+  assert.ok(!JSON.stringify((await call('keys')).data).includes(key)); assert.ok(!JSON.stringify((await call('rounds')).data).includes(key));
+
+  assert.deepEqual((await send('session', null, key)).data, { admin: false, sender: true }); assert.deepEqual((await send('session', null, 'x'.repeat(43))).data, { admin: false });
+  assert.equal((await send('upload', set)).status, 401); assert.equal((await send('upload', set, 'x'.repeat(43))).status, 401);
+  assert.equal((await send('upload', set, key)).status, 200);
+  const saved = (await send('day?date=' + day)).data.uploads.find(u => u.dataAt === now && u.group === '5');
+  assert.deepEqual([saved.totalQty, saved.updatedBy], [7, 'auto']); assert.ok(!JSON.stringify(saved).includes('cmpost')); // the day is public, the names of computers are not
+
+  assert.equal((await send('upload', { ...set, replace: true, records: rec(1, '50000') }, key)).status, 403); // never replaces a stored set
+  assert.equal((await send('upload', { ...set, records: rec(1, '50000') }, key)).status, 409);
+  for (const [name, bad] of [['yesterday', { reportDate: at(-1440).slice(0, 10), dataAt: at(-1440) }], ['too old', { dataAt: at(-300), reportDate: at(-300).slice(0, 10) }], ['the future', { dataAt: at(30), reportDate: at(30).slice(0, 10) }], ['a file by hand', { fileName: 'Tracking.xlsx' }], ['no name', { fileName: undefined }]]) assert.equal((await send('upload', { ...set, group: '6-7', ...bad }, key)).status, 403, name);
+  for (const [path, body] of [['delete', { id: saved.id }], ['purge', { from: day, to: day }], ['area', { add: { code: '00777' } }], ['rounds/main', { machine: 'x' }], ['keys', { machineId: 'main-0002', machine: 'x' }], ['keys/revoke', { machineId: 'main-0001' }]]) assert.equal((await send(path, body, key)).status, 401, path);
+  for (const path of ['rounds', 'keys', 'storage', 'area/found']) assert.equal((await send(path, null, key)).status, 401, path);
+
+  assert.equal((await send('rounds', round)).status, 401); assert.equal((await send('rounds', round, key)).status, 200);
+  assert.equal((await send('rounds', { ...round, machineId: 'spare-0001' }, key)).status, 403); // speaks for its own computer only
+  const listed = (await call('keys')).data.keys;
+  assert.deepEqual(listed.map(k => [k.machineId, k.machine, !!k.createdAt, !!k.usedAt]), [['main-0001', 'cmpost', true, true]]); assert.equal((await call('rounds')).data.keys.length, 1);
+
+  const second = (await call('keys', { machineId: 'main-0001', machine: 'cmpost' })).data.key; // allowed again: the earlier key stops working
+  assert.equal((await send('session', null, key)).data.sender, undefined); assert.equal((await send('session', null, second)).data.sender, true);
+  assert.equal((await call('keys/revoke', { machineId: 'main-0001' })).status, 200);
+  assert.equal((await send('upload', { ...set, group: '6-7' }, second)).status, 401); assert.equal((await send('rounds', round, second)).status, 401); assert.deepEqual((await call('keys')).data.keys, []);
+  await call('delete', { id: saved.id });
 });

@@ -532,23 +532,26 @@ async function removeUpload(id) {
 
 /* ---------- admin: rounds of the Chrome extension ---------- */
 const ROUND = { good: ['สำเร็จ', 'down'], part: ['สำเร็จบางส่วน', 'warn'], bad: ['ไม่สำเร็จ', 'up'], idle: ['สำรอง', 'none'] }; // idle: the main computer was on duty
-const ITEM = { sent: 'ส่งขึ้นเว็บแล้ว', same: 'ไม่มีข้อมูลใหม่', error: 'อ่านไม่สำเร็จ (ข้าม)', refused: 'ส่งไม่สำเร็จ (ข้าม)', waiting: 'รอส่ง', held: 'รอตรวจ', later: 'รออ่านใหม่', unread: 'ยังไม่ได้อ่าน', skipped: 'ไม่ได้ดึง' };
+const ITEM = { sent: 'ส่งขึ้นเว็บแล้ว', same: 'ไม่มีข้อมูลใหม่', error: 'อ่านไม่สำเร็จ (ข้าม)', refused: 'ส่งไม่สำเร็จ (ข้าม)', waiting: 'รอส่ง', held: 'รออ่านซ้ำ', later: 'รออ่านใหม่', unread: 'ยังไม่ได้อ่าน', skipped: 'ไม่ได้ดึง' };
 const OVERDUE = 45; // minutes after the planned time; a round may wait 20 minutes for a sign-in
-const ROUND_PAGE = 10, STANDS_BY = '0.8.0'; // the first version of the extension that knows the main computer
-let roundsHtml = '', autoRounds = [], autoMain = '', roundPage = 1;
+const ROUND_PAGE = 10, STANDS_BY = '0.8.0', SENDS = '0.9.0'; // the first versions of the extension that know the main computer, and that can send without a sign-in
+let roundsHtml = '', autoRounds = [], autoMain = '', autoKeys = [], roundPage = 1; // autoKeys: computers allowed to send without a sign-in
 const plainName = v => String(v ?? '').trim().toLowerCase(), isMain = r => !!autoMain && plainName(r.machine) === plainName(autoMain);
 const before = (a, b) => { const [x, y] = [a, b].map(v => String(v || '0').split('.').map(Number)); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
 async function refreshRounds() {
   if (!state.admin) return;
   let html;
-  try { ({ rounds: autoRounds, main: autoMain } = await api('rounds')); html = roundsView(autoRounds); } catch (e) { html = `<p class="autonone">อ่านสถานะไม่สำเร็จ: ${esc(e.message)}</p>`; }
+  try { ({ rounds: autoRounds, main: autoMain, keys: autoKeys = [] } = await api('rounds')); html = roundsView(autoRounds); } catch (e) { html = `<p class="autonone">อ่านสถานะไม่สำเร็จ: ${esc(e.message)}</p>`; }
   drawRounds(html);
 }
 function drawRounds(html) {
   if (html !== roundsHtml) $('autoBody').innerHTML = roundsHtml = html; // unchanged: an opened row stays open
 }
 function roundsView(rounds) {
-  if (!rounds.length) return '<p class="autonone">ยังไม่มีเครื่องใดรายงานผล ต้องใช้ส่วนเสริมรุ่น 0.5.0 ขึ้นไป และติ๊ก "ส่งขึ้นเว็บจริงอัตโนมัติเมื่อดึงเสร็จ"</p>';
+  const keyOf = id => autoKeys.find(k => k.machineId === id), day = iso => { const b = bangkokNow(new Date(iso)); return esc(thaiDate(b.date, true)); };
+  const takeBack = (id, name) => `<button class="btn small" type="button" data-revoke="${esc(id)}" data-name="${name}">ยกเลิกสิทธิ์</button>`;
+  const silent = autoKeys.filter(k => !rounds.some(r => r.machineId === k.machineId)).map(k => { const name = esc(k.machine || 'เครื่อง ' + k.machineId.slice(0, 4)); return `<p class="autokey"><span><b>${name}</b> ส่งเองได้ตั้งแต่ ${day(k.createdAt)} ยังไม่มีรอบที่รายงานเข้ามา</span>${takeBack(k.machineId, name)}</p>`; }).join('');
+  if (!rounds.length) return silent + '<p class="autonone">ยังไม่มีเครื่องใดรายงานผล ต้องใช้ส่วนเสริมรุ่น 0.5.0 ขึ้นไป และติ๊ก "ส่งขึ้นเว็บจริงอัตโนมัติเมื่อดึงเสร็จ"</p>';
   const when = at => `${esc(thaiDate(at.slice(0, 10), true))} ${esc(at.slice(11))} น.`, nameOf = r => esc(r.machine || 'เครื่อง ' + r.machineId.slice(0, 4));
   const newest = new Map(), told = new Map(); // per computer: the newest round, and what it said last about its next one
   for (const r of rounds) {
@@ -563,11 +566,12 @@ function roundsView(rounds) {
     const bad = r.items.filter(i => !['sent', 'same'].includes(i.state)), all = r.items.length, done = all - bad.length;
     if (!['down', 'none'].includes(tone) || (isMain(t) && !t.nextAt)) care++;
     return `<div class="autocard ${tone}"><div class="autotop"><b>${nameOf(t)}</b>${isMain(t) ? '<span class="pill info">เครื่องหลัก</span>' : ''}<span class="pill ${tone}">${word}</span></div>
-      ${late ? `<p class="t-up">ยังไม่มีรายงานของรอบ ${when(t.nextAt)} เครื่องหรือ Chrome อาจปิดอยู่ หรือยังไม่ได้เข้าสู่ระบบเว็บนี้ในเครื่องนั้น</p>` : ''}
+      ${late ? `<p class="t-up">ยังไม่มีรายงานของรอบ ${when(t.nextAt)} เครื่องหรือ Chrome อาจปิดอยู่${keyOf(r.machineId) ? '' : ' หรือยังไม่ได้เข้าสู่ระบบเว็บนี้ในเครื่องนั้น'}</p>` : ''}
       ${all ? `<div class="autobar" role="img" aria-label="ขึ้นเว็บแล้ว ${done} จาก ${all} รายการ"><i style="width:${Math.round(done / all * 100)}%"></i></div>` : ''}
       <dl><div><dt>รอบล่าสุด</dt><dd>${when(r.roundAt)}</dd></div><div><dt>ขึ้นเว็บแล้ว</dt><dd>${all ? `${done}/${all} รายการ` : '—'}</dd></div><div><dt>รอบถัดไป</dt><dd>${t.nextAt ? when(t.nextAt) : 'ไม่ได้ตั้งเวลา'}</dd></div></dl>
       <p>${esc(r.text)}</p>${r.ended && r.ended !== r.text ? `<p>${esc(r.ended)}</p>` : ''}
       ${bad.length ? `<ul>${bad.map(i => `<li><b>${esc(i.name)}</b> ${ITEM[i.state]}${i.why ? ': ' + esc(i.why) : ''}</li>`).join('')}</ul>` : ''}
+      <p class="autokey">${keyOf(r.machineId) ? `<span>${ic('check')}ส่งเองได้ตั้งแต่ ${day(keyOf(r.machineId).createdAt)}</span>${takeBack(r.machineId, nameOf(t))}` : `<span class="sub">ต้องเข้าสู่ระบบเว็บในเครื่องนั้นทุก 12 ชั่วโมง ${before(t.version, SENDS) ? `อัปเดตส่วนเสริมเป็น ${SENDS} แล้ว` : 'ในส่วนเสริม '}กด "อนุญาตเครื่องนี้" เพื่อให้ส่งเอง</span>`}</p>
       <div class="autofoot"><p class="sub">${r.site ? 'ผ่าน ' + esc(r.site) + ' · ' : ''}ส่วนเสริมรุ่น ${esc(t.version || '—')}</p>${isMain(t) ? '' : t.machine ? `<button class="btn small" type="button" data-main="${esc(t.machine)}">ตั้งเป็นเครื่องหลัก</button>` : '<span class="sub">ตั้งชื่อเครื่องในส่วนเสริมก่อน จึงตั้งเป็นเครื่องหลักได้</span>'}</div></div>`;
   });
   const old = onDuty(main) ? [...told.values()].filter(t => !isMain(t) && onDuty(t) && before(t.version, STANDS_BY)) : [], twins = mains.filter(onDuty), instead = onDuty(main) ? [] : [...told.values()].filter(onDuty);
@@ -582,7 +586,7 @@ function roundsView(rounds) {
   const pages = Math.ceil(rounds.length / ROUND_PAGE);
   roundPage = Math.min(Math.max(1, roundPage), pages);
   const from = (roundPage - 1) * ROUND_PAGE, page = rounds.slice(from, from + ROUND_PAGE);
-  return `${duty}${clash}<p class="autosum ${care ? 'warn' : 'down'}">${care ? `ต้องตรวจ ${care} จาก ${cards.length} เครื่อง` : `ทำงานปกติทั้ง ${cards.length} เครื่อง`}</p>
+  return `${duty}${clash}${silent}<p class="autosum ${care ? 'warn' : 'down'}">${care ? `ต้องตรวจ ${care} จาก ${cards.length} เครื่อง` : `ทำงานปกติทั้ง ${cards.length} เครื่อง`}</p>
     <div class="autogrid">${cards.join('')}</div>
     <h3 class="autohead">ประวัติการทำงาน</h3>
     <div class="scroll"><table class="table"><thead><tr><th>รอบ</th><th>เครื่อง</th><th>เริ่มโดย</th><th>ผล</th><th>รายละเอียด</th></tr></thead><tbody>${page.map(r => `<tr><td class="strong">${when(r.roundAt)}</td><td>${nameOf(r)}</td><td>${{ timer: 'ตามเวลา', later: 'อ่านซ้ำ' }[r.by] || 'กดเอง'}</td><td><span class="pill ${ROUND[r.level][1]}">${ROUND[r.level][0]}</span></td>
@@ -646,7 +650,7 @@ async function checkSession() {
   $('adminBtn').textContent = state.admin ? 'ออกจากระบบ' : 'เข้าสู่ระบบผู้ดูแล';
   if (!state.admin && inSettings()) setCategory('cm:all');
   renderFrame();
-  if (!state.admin) { $('autoBody').innerHTML = roundsHtml = autoMain = ''; autoRounds = []; roundPage = 1; }
+  if (!state.admin) { $('autoBody').innerHTML = roundsHtml = autoMain = ''; autoRounds = []; autoKeys = []; roundPage = 1; }
   $('footNote').classList.toggle('hidden', !state.admin);
   if (state.admin !== before && state.trendRows) render(); // before the first load there is nothing to draw again
   if (state.admin) { refreshTimeChips(); refreshQueue(); refreshStorage(); refreshRounds(); }
@@ -1000,6 +1004,12 @@ function init() {
     const name = e.target.closest('[data-main]')?.dataset.main;
     if (!name || !confirm(`ตั้ง ${name} เป็นเครื่องหลักในการดึงข้อมูลตามเวลา?\nเครื่องอื่นจะเป็นเครื่องสำรอง และดึงแทนเฉพาะเมื่อเครื่องหลักขาดรายงาน`)) return;
     try { await api('rounds/main', { method: 'POST', body: JSON.stringify({ machine: name }) }); toast(`ตั้ง ${name} เป็นเครื่องหลักแล้ว`); } catch (err) { toast('ตั้งเครื่องหลักไม่สำเร็จ: ' + err.message); }
+    refreshRounds();
+  });
+  $('autoBody').addEventListener('click', async e => {
+    const b = e.target.closest('[data-revoke]');
+    if (!b || !confirm(`ยกเลิกสิทธิ์ส่งข้อมูลเองของ ${b.dataset.name}?\nรอบต่อไปของเครื่องนั้นจะรอจนกว่าจะเข้าสู่ระบบเว็บ หรืออนุญาตใหม่จากเครื่องนั้น`)) return;
+    try { await api('keys/revoke', { method: 'POST', body: JSON.stringify({ machineId: b.dataset.revoke }) }); toast('ยกเลิกสิทธิ์แล้ว'); } catch (err) { toast('ยกเลิกสิทธิ์ไม่สำเร็จ: ' + err.message); }
     refreshRounds();
   });
   $('setPager').addEventListener('click', e => { const b = e.target.closest('[data-page]'); if (b && !b.disabled) { state.setPage = Number(b.dataset.page); renderSets(); $('setTable').closest('section').scrollIntoView({ block: 'start', behavior: 'smooth' }); } });

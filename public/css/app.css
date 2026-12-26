@@ -988,3 +988,5 @@ html:is([data-fs="xl"], [data-fs="xxl"]) .shcards { grid-template-columns: repea
 @media (max-width: 720px) { #areaTable { min-width: 0; } #areaTable:not(.other) :is(th, td):nth-child(3), #areaTable :is(th, td):nth-child(4) { display: none; } #areaTable td { white-space: normal; padding-inline: 10px; } #areaTable .areaact { white-space: nowrap; } .areaact .btn + .btn { margin-left: 6px; } #areaEdit .field { flex: 1 1 100%; max-width: none; } #areaEdit #editCode { width: 100%; } }
 /* light mode on a computer set to dark: tick boxes, date fields and scroll bars follow the page, not the computer */
 html:not([data-theme="dark"]) { color-scheme: light; }
+/* computers that may send without a sign-in */
+#autoBody .autokey { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 10px; margin: 8px 0 0; } #autoBody .autokey > span { flex: 1 1 200px; min-width: 0; } .autokey svg { width: 1em; height: 1em; margin-right: 5px; vertical-align: -.12em; color: var(--down); }
