@@ -242,11 +242,68 @@ test('offices of the area: anyone reads the list, only an admin changes it, othe
     assert.equal(r.status, status, code); assert.match(r.data.error, why);
   }
   assert.equal((await call('area', {})).status, 400);
-  assert.equal((await call('area', { add: { code: '00777', name: 'ชื่อใหม่' } })).data.offices[0].name, 'ชื่อใหม่');
+  assert.equal((await call('area', { add: { code: '00777', name: 'x' } })).status, 409); // there already: changed with edit
+  assert.equal((await call('area', { edit: { code: '00777', name: ' ชื่อใหม่ ' } })).data.offices[0].name, 'ชื่อใหม่');
   const today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10), old = new Date(Date.now() - 40 * 864e5).toISOString().slice(0, 10);
   for (const [d, code] of [[today, '00888'], [old, '00889']]) assert.equal((await call('upload', { category: 'return', group: '1-4', reportDate: d, dataAt: d + 'T09:00', records: rec(3, code) })).status, 200);
   const found = (await call('area/found')).data.offices;
   assert.deepEqual(found.filter(o => /^0088/.test(o.code)), [{ code: '00888', name: 'ที่ทำการทดสอบ', lastDate: today }]);
   assert.deepEqual((await call('area', { remove: '00777' })).data.offices, []);
   for (const d of [today, old]) for (const u of (await call('day?date=' + d)).data.uploads) if (u.offices.some(o => /^0088/.test(o.code))) await call('delete', { id: u.id });
+});
+
+test('offices of the area: rename, change a code, delete and bring back; report data is not touched', async () => {
+  const kept = cookie; cookie = '';
+  for (const b of [{ edit: { code: '50110', name: 'x' } }, { restore: '50110' }]) assert.equal((await call('area', b)).status, 401);
+  cookie = kept;
+  if (!(await call('session')).data.admin) await call('login', { username: 'tester', password: 'local-test-only' });
+  const D = '2026-11-02', rec = [{ code: '50110', name: 'ฝาง', qty: 4 }, { code: '50899', name: 'ศูนย์ใหม่', qty: 2 }];
+  assert.equal((await call('upload', { category: 'return', group: '1-4', reportDate: D, dataAt: D + 'T09:00', records: rec })).status, 200);
+  const stored = async () => (await call('day?date=' + D)).data.uploads.map(u => [u.totalQty, u.offices.map(o => [o.code, o.name, o.qty])]), first = await stored();
+  const post = async b => { const r = await call('area', b); return r.status === 200 ? [r.data.offices.map(o => [o.code, o.name]), r.data.edits] : [r.status, r.data.error]; };
+  // an office on the official list: only its name
+  assert.deepEqual(await post({ edit: { code: '50110', name: 'ฝาง (ใหม่)' } }), [[], [{ code: '50110', name: 'ฝาง (ใหม่)', hidden: false }]]);
+  assert.match((await post({ edit: { code: '50110', newCode: '50111', name: 'x' } }))[1], /แก้ได้เฉพาะชื่อ/);
+  assert.deepEqual((await post({ remove: '50110' }))[1], [{ code: '50110', name: 'ฝาง (ใหม่)', hidden: true }]);
+  assert.deepEqual((await post({ edit: { code: '50110', name: 'ก' } }))[1], [{ code: '50110', name: 'ก', hidden: true }]);
+  assert.deepEqual((await post({ restore: '50110' }))[1], [{ code: '50110', name: 'ก', hidden: false }]);
+  await post({ remove: '50110' });
+  assert.deepEqual((await post({ add: { code: '50110', name: '' } }))[1], [{ code: '50110', name: 'ก', hidden: false }]); // adding it again brings it back
+  assert.deepEqual(await post({ edit: { code: '50110', name: '' } }), [[], []]); // no name = as in the list
+  // a 50xxx code that is only in the report data
+  assert.deepEqual((await post({ edit: { code: '50899', name: 'ข' } }))[1], [{ code: '50899', name: 'ข', hidden: false }]);
+  assert.equal((await post({ add: { code: '50899' } }))[0], 409);
+  assert.deepEqual((await post({ remove: '50899' }))[1], [{ code: '50899', name: 'ข', hidden: true }]);
+  assert.deepEqual((await post({ restore: '50899' }))[1], [{ code: '50899', name: 'ข', hidden: false }]);
+  await post({ edit: { code: '50899', name: '' } });
+  // offices added by the admin: code and name; a new 50xxx office can be added before it has data
+  assert.deepEqual((await post({ add: { code: '50998', name: 'เปิดใหม่' } }))[0], [['50998', 'เปิดใหม่']]);
+  assert.deepEqual((await post({ add: { code: '00771', name: 'ค' } }))[0], [['00771', 'ค'], ['50998', 'เปิดใหม่']]);
+  assert.deepEqual((await post({ edit: { code: '00771', newCode: '00772', name: 'ง' } }))[0], [['00772', 'ง'], ['50998', 'เปิดใหม่']]);
+  for (const [newCode, why] of [['51000', /ปจ.ลำพูน/], ['50998', /อยู่แล้ว/], ['50110', /อยู่แล้ว/], ['12', /5 หลัก/]]) assert.match((await post({ edit: { code: '00772', newCode, name: 'ง' } }))[1], why);
+  assert.equal((await post({ edit: { code: '00999', name: 'x' } }))[0], 404); assert.equal((await post({ edit: { code: '51000', name: 'x' } }))[0], 404);
+  assert.deepEqual(await post({ remove: '00772' }), [[['50998', 'เปิดใหม่']], []]);
+  assert.deepEqual(await post({ remove: '50998' }), [[], []]);
+  assert.deepEqual(await stored(), first);
+  for (const u of (await call('day?date=' + D)).data.uploads) await call('delete', { id: u.id });
+});
+
+test('main computer: cmpost at first, others stand by while it is on duty and step in when it is not', async () => {
+  const at = min => new Date(Date.now() + 7 * 3600e3 + min * 60e3).toISOString().slice(0, 16), kept = cookie;
+  const turn = async machine => (await call('rounds/turn', { machine })).data, tell = o => call('rounds', { machineId: 'main-0001', machine: 'CMPOST', version: '0.8.0', roundAt: at(-300), by: 'timer', site: 'Intranet', level: 'good', text: '', ended: '', nextAt: null, items: [], ...o });
+  if (!(await call('session')).data.admin) await call('login', { username: 'tester', password: 'local-test-only' });
+  const signedIn = cookie || kept;
+  assert.equal((await call('rounds')).data.main, 'cmpost');
+  assert.deepEqual(await turn('อีกเครื่อง'), { role: 'backup', main: 'cmpost' }); // the main computer never reported: nobody waits for it
+  for (const [next, role] of [[60, 'standby'], [-30, 'standby'], [-50, 'backup']]) { await tell({ nextAt: at(next) }); assert.equal((await turn('อีกเครื่อง')).role, role, String(next)); }
+  await tell({ nextAt: null }); assert.equal((await turn('')).role, 'backup'); // its timer is off
+  await tell({ nextAt: at(60) }); assert.equal((await turn(' CmPost ')).role, 'main');
+  assert.equal((await tell({ machineId: 'spare-0001', machine: 'อีกเครื่อง', level: 'idle' })).status, 200);
+  cookie = '';
+  assert.deepEqual(await turn('อีกเครื่อง'), { role: 'standby' }); // the name is for admins only
+  assert.equal((await call('rounds/main', { machine: 'อีกเครื่อง' })).status, 401);
+  cookie = signedIn;
+  assert.equal((await call('rounds/main', { machine: ' ' })).status, 400);
+  assert.equal((await call('rounds/main', { machine: 'อีกเครื่อง' })).data.main, 'อีกเครื่อง');
+  assert.equal((await turn('อีกเครื่อง')).role, 'main'); assert.equal((await turn('cmpost')).role, 'backup'); assert.equal((await call('rounds')).data.main, 'อีกเครื่อง');
 });

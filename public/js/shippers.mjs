@@ -12,7 +12,7 @@ const view = { report: null, date: '', all: false, area: false }; // all: list o
 
 /** Draws the page. Returns the report, or null when the day has no Shopee / TikTok files. wanted: the chosen day, when an earlier report stands in for it. area: the sets hold the offices of ปจ.เชียงใหม่ only. */
 export function renderShippers({ uploads, category, viewAt, date, wanted = date, area = false }) {
-  const r = category === 'movement' ? shipperReport(uploads, viewAt) : null;
+  const r = category === 'movement' ? shipperReport(uploads, viewAt, area) : null;
   if (r && area) { r.provinces = r.provinces.filter(p => p.name === AREA); r.repeated = []; } // a few offices can hold the same figures by chance
   view.report = r; view.date = date; view.area = area;
   $('shipNote').classList.toggle('hidden', !r || wanted === date || !notice.on); // the page title always gives the date of the report shown

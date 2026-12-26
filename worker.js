@@ -2,7 +2,7 @@ import {
   CATEGORIES, MAX_ROWS, isDate, isDateTime, validGroup, normalizeGroup, summarize, detectColumns, addDays, bangkokNow, provinceOf, NO_PROVINCE
 } from './public/js/core.mjs';
 import { duplicateLevel, setKey } from './public/js/checks.mjs';
-import { AREA } from './public/js/offices.mjs';
+import { AREA, OFFICE_NAMES } from './public/js/offices.mjs';
 
 // Tables are created on demand (Workers Builds deploys code only and does not run D1 migrations).
 // The legacy `snapshots` / `snapshot_chunks` tables are never modified; their rows are read as hourly history.
@@ -30,7 +30,9 @@ const SCHEMA = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_report_uploads_date ON report_uploads(report_date, data_at)`,
   `CREATE TABLE IF NOT EXISTS auto_rounds (machine_id TEXT NOT NULL, round_at TEXT NOT NULL, started_by TEXT NOT NULL, machine TEXT NOT NULL DEFAULT '', version TEXT NOT NULL DEFAULT '', site TEXT NOT NULL DEFAULT '', level TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', ended TEXT NOT NULL DEFAULT '', next_at TEXT, items_json TEXT NOT NULL DEFAULT '[]', reported_at TEXT NOT NULL, PRIMARY KEY(machine_id, round_at, started_by))`,
-  `CREATE TABLE IF NOT EXISTS area_offices (area TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', added_at TEXT NOT NULL, PRIMARY KEY(area, code))`
+  `CREATE TABLE IF NOT EXISTS area_offices (area TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', added_at TEXT NOT NULL, PRIMARY KEY(area, code))`,
+  `CREATE TABLE IF NOT EXISTS area_edits (area TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', hidden INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY(area, code))`,
+  `CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`
 ];
 const schemaReady = new WeakMap();
 function ensureSchema(env) {
@@ -85,6 +87,11 @@ async function route(request, env, url) {
     if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
     return m === 'GET' ? readRounds(env) : saveRound(request, env);
   }
+  if (p === '/api/rounds/main' && m === 'POST') {
+    if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
+    return saveMain(request, env);
+  }
+  if (p === '/api/rounds/turn' && m === 'POST') return readTurn(request, env); // asked by the extension before a timed round, also while signed out
   if (p === '/api/area' && m === 'GET') return readArea(env); // every viewer needs the codes to draw the menus of the area
   if (p === '/api/area' && m === 'POST') {
     if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
@@ -292,7 +299,7 @@ async function saveRound(request, env) {
   let r;
   try { r = JSON.parse(raw); } catch { return json({ error: 'ข้อมูลไม่ถูกต้อง' }, 400); }
   const text = (v, n) => (typeof v === 'string' ? v.slice(0, n).trim() : '');
-  if (!/^[\w-]{8,40}$/.test(r?.machineId) || !isDateTime(r.roundAt) || !['timer', 'user', 'later'].includes(r.by) || !['good', 'part', 'bad'].includes(r.level)
+  if (!/^[\w-]{8,40}$/.test(r?.machineId) || !isDateTime(r.roundAt) || !['timer', 'user', 'later'].includes(r.by) || !['good', 'part', 'bad', 'idle'].includes(r.level)
     || (r.nextAt != null && !isDateTime(r.nextAt)) || !Array.isArray(r.items) || r.items.length > 40 || r.items.some(i => !ITEM_STATES.includes(i?.state))) return json({ error: 'ผลการทำงานไม่ถูกต้อง' }, 400);
   const items = r.items.map(i => ({ name: text(i.name, 80), state: i.state, qty: Number.isInteger(i.qty) ? i.qty : null, why: text(i.why, 300) }));
   await env.DB.batch([
@@ -304,29 +311,93 @@ async function saveRound(request, env) {
 }
 async function readRounds(env) {
   const rows = await env.DB.prepare('SELECT * FROM auto_rounds ORDER BY round_at DESC, reported_at DESC LIMIT 200').all();
-  return json({ rounds: rows.results.map(r => ({ machineId: r.machine_id, machine: r.machine, version: r.version, site: r.site, roundAt: r.round_at, by: r.started_by, level: r.level, text: r.summary, ended: r.ended, nextAt: r.next_at, items: JSON.parse(r.items_json), reportedAt: r.reported_at })) });
+  return json({ main: await mainMachine(env), rounds: rows.results.map(r => ({ machineId: r.machine_id, machine: r.machine, version: r.version, site: r.site, roundAt: r.round_at, by: r.started_by, level: r.level, text: r.summary, ended: r.ended, nextAt: r.next_at, items: JSON.parse(r.items_json), reportedAt: r.reported_at })) });
 }
 
-/* ---------- offices an admin added to the area (ปจ.เชียงใหม่) ---------- */
-const AREA_MAX = 200, FOUND_DAYS = 14;
-async function readArea(env) {
-  const rows = await env.DB.prepare('SELECT code, name, added_at AS addedAt FROM area_offices WHERE area = ? ORDER BY code').bind(AREA).all();
-  return json({ area: AREA, offices: rows.results });
+/* ---------- the main computer: the one that reads QMS at the set times; the others stand by for it ---------- */
+const MAIN_DEFAULT = 'cmpost', ON_DUTY = 45 * 60e3; // the main computer counts as absent this long after a planned round it did not report
+const plainName = v => String(v ?? '').trim().toLowerCase();
+async function mainMachine(env) {
+  return (await env.DB.prepare("SELECT value FROM app_settings WHERE key = 'main_machine'").first())?.value || MAIN_DEFAULT;
 }
-/** { add: { code, name } } or { remove: code }. Answers with the new list. */
-async function saveArea(request, env) {
+async function saveMain(request, env) {
   let input;
   try { input = await request.json(); } catch { return json({ error: 'ข้อมูลไม่ถูกต้อง' }, 400); }
-  const { add, remove } = input || {}, code = String(add?.code ?? remove ?? '').trim();
-  if (!/^\d{5}$/.test(code)) return json({ error: 'รหัสที่ทำการต้องเป็นตัวเลข 5 หลัก' }, 400);
+  const name = typeof input?.machine === 'string' ? input.machine.trim().slice(0, 40) : '';
+  if (!name) return json({ error: 'เครื่องนี้ยังไม่มีชื่อ กรุณาตั้ง "ชื่อเครื่องนี้" ในส่วนเสริมก่อน' }, 400);
+  await env.DB.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('main_machine', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(name, new Date().toISOString()).run();
+  return json({ ok: true, main: name });
+}
+/**
+ * { machine }: may the computer with this name read QMS now? role 'main': always; 'standby': no, the main computer is on duty;
+ * 'backup': yes, because the main computer has its timer off or did not report its last planned round.
+ */
+async function readTurn(request, env) {
+  let input;
+  try { input = await request.json(); } catch { return json({ error: 'ข้อมูลไม่ถูกต้อง' }, 400); }
+  const main = await mainMachine(env), own = plainName(input?.machine) === plainName(main);
+  const last = own ? null : await env.DB.prepare('SELECT next_at AS nextAt FROM auto_rounds WHERE LOWER(machine) = ? ORDER BY reported_at DESC LIMIT 1').bind(plainName(main)).first();
+  const role = own ? 'main' : last?.nextAt && last.nextAt >= bangkokNow(new Date(Date.now() - ON_DUTY)).dateTime ? 'standby' : 'backup';
+  return json({ role, ...((await isAdmin(request, env)) ? { main } : {}) }); // the name itself is for admins only
+}
+
+/* ---------- offices of the area (ปจ.เชียงใหม่) as an admin set them ---------- */
+const AREA_MAX = 200, FOUND_DAYS = 14;
+async function readArea(env) {
+  const all = sql => env.DB.prepare(sql).bind(AREA).all().then(r => r.results);
+  const [offices, edits] = await Promise.all([
+    all('SELECT code, name, added_at AS addedAt FROM area_offices WHERE area = ? ORDER BY code'),
+    all('SELECT code, name, hidden FROM area_edits WHERE area = ? ORDER BY code')
+  ]);
+  return json({ area: AREA, offices, edits: edits.map(e => ({ ...e, hidden: !!e.hidden })) });
+}
+const refuse = (error, status = 409) => json({ error }, status);
+const inReports = async (env, code) => !!(await env.DB.prepare('SELECT 1 AS n FROM report_uploads WHERE INSTR(offices_json, ?) > 0 LIMIT 1').bind(`"code":"${code}"`).first());
+/** Another name for an office that belongs to the area anyway, or left out of its menus. Nothing is kept for one that is as in the lists. */
+const putEdit = (env, code, name, hidden) => (name || hidden
+  ? env.DB.prepare('INSERT INTO area_edits (area, code, name, hidden, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(area, code) DO UPDATE SET name = excluded.name, hidden = excluded.hidden, updated_at = excluded.updated_at').bind(AREA, code, name, hidden ? 1 : 0, new Date().toISOString())
+  : env.DB.prepare('DELETE FROM area_edits WHERE area = ? AND code = ?').bind(AREA, code));
+/** Why a code cannot be added, or '' */
+async function whyNot(env, code) {
+  const province = provinceOf(code);
+  if (province !== AREA && province !== NO_PROVINCE) return `รหัส ${code} อยู่ในสังกัด ${province} จึงเพิ่มเข้า ${AREA} ไม่ได้`;
+  const there = OFFICE_NAMES.has(code) || await env.DB.prepare('SELECT 1 AS n FROM area_offices WHERE area = ? AND code = ?').bind(AREA, code).first() || province === AREA && await inReports(env, code);
+  return there ? `รหัส ${code} อยู่ใน ${AREA} อยู่แล้ว ถ้าต้องการเปลี่ยนชื่อ ให้กด "แก้ไข" ในตาราง` : '';
+}
+/** One of { add: { code, name } }, { edit: { code, name, newCode } }, { remove: code }, { restore: code }. Answers with the new lists. Report data is never touched. */
+async function saveArea(request, env) {
+  let input;
+  try { input = await request.json(); } catch { return refuse('ข้อมูลไม่ถูกต้อง', 400); }
+  const { add, edit, remove, restore } = input || {}, five = v => (/^\d{5}$/.test(String(v ?? '').trim()) ? String(v).trim() : '');
+  const code = five(add?.code ?? edit?.code ?? remove ?? restore), newCode = edit?.newCode == null ? code : five(edit.newCode), name = String((add || edit)?.name ?? '').trim().slice(0, 120);
+  if (!code || !newCode) return refuse('รหัสที่ทำการต้องเป็นตัวเลข 5 หลัก', 400);
+  const own = await env.DB.prepare('SELECT name, added_at AS addedAt FROM area_offices WHERE area = ? AND code = ?').bind(AREA, code).first(); // added by an admin
+  const old = await env.DB.prepare('SELECT name, hidden FROM area_edits WHERE area = ? AND code = ?').bind(AREA, code).first(), listed = provinceOf(code) === AREA;
+  const insert = (c, at) => env.DB.prepare('INSERT INTO area_offices (area, code, name, added_at) VALUES (?, ?, ?, ?)').bind(AREA, c, name, at);
+  const drop = env.DB.prepare('DELETE FROM area_offices WHERE area = ? AND code = ?').bind(AREA, code);
   if (add) {
-    const province = provinceOf(code);
-    if (province === AREA) return json({ error: `รหัส ${code} อยู่ใน ${AREA} อยู่แล้ว` }, 409);
-    if (province !== NO_PROVINCE) return json({ error: `รหัส ${code} อยู่ในสังกัด ${province} จึงเพิ่มเข้า ${AREA} ไม่ได้` }, 409);
-    const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM area_offices WHERE area = ? AND code <> ?').bind(AREA, code).first();
-    if (n >= AREA_MAX) return json({ error: `เพิ่มได้ไม่เกิน ${AREA_MAX} ที่ทำการ` }, 409);
-    await env.DB.prepare('INSERT INTO area_offices (area, code, name, added_at) VALUES (?, ?, ?, ?) ON CONFLICT(area, code) DO UPDATE SET name = excluded.name').bind(AREA, code, String(add.name ?? '').trim().slice(0, 120), new Date().toISOString()).run();
-  } else await env.DB.prepare('DELETE FROM area_offices WHERE area = ? AND code = ?').bind(AREA, code).run();
+    if (old?.hidden) await putEdit(env, code, name || old.name, false).run(); // it was left out before: back again
+    else {
+      const why = await whyNot(env, code);
+      if (why) return refuse(why);
+      const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM area_offices WHERE area = ?').bind(AREA).first();
+      if (n >= AREA_MAX) return refuse(`เพิ่มได้ไม่เกิน ${AREA_MAX} ที่ทำการ`);
+      await insert(code, new Date().toISOString()).run();
+    }
+  } else if (edit) {
+    if (!own && !listed) return refuse(`ไม่พบรหัส ${code} ใน ${AREA}`, 404);
+    if (newCode !== code) {
+      if (!own) return refuse(`รหัส ${code} อยู่ในรายชื่อหลัก แก้ได้เฉพาะชื่อ ถ้ารหัสเปลี่ยน ให้ลบรหัสนี้แล้วเพิ่มรหัสใหม่`);
+      const why = await whyNot(env, newCode);
+      if (why) return refuse(why);
+      await env.DB.batch([drop, insert(newCode, own.addedAt), putEdit(env, newCode, '', false)]);
+    } else if (own) await env.DB.prepare('UPDATE area_offices SET name = ? WHERE area = ? AND code = ?').bind(name, AREA, code).run();
+    else await putEdit(env, code, name === OFFICE_NAMES.get(code) ? '' : name, old?.hidden).run();
+  } else if (restore != null) await putEdit(env, code, old?.name || '', false).run();
+  else {
+    const stays = listed && (OFFICE_NAMES.has(code) || await inReports(env, code)); // its code alone puts it in the area, so it has to be left out by name
+    await env.DB.batch([drop, ...(stays ? [putEdit(env, code, old?.name || own?.name || '', true)] : [])]);
+  }
   return readArea(env);
 }
 /** Every office in the report data of the last two weeks, with the day it was last seen. */

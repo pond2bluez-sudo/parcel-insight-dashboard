@@ -52,14 +52,23 @@ export const COUNTERS = new Map(COUNTER_LIST.trim().split('\n').map(line => {
 export const OFFICE_NAMES = new Map([...[...PROVINCE_OFFICES.values()].flat(), ...COUNTERS.values()].map(o => [o.code, o.name]));
 /** The province office with its own set of menus. An admin can add offices to it, but only codes that belong to no other province office. */
 export const AREA = 'ปจ.เชียงใหม่';
-const added = new Map();
+const added = new Map(), edits = new Map();
 export const addedOffices = () => [...added.values()];
-/** list: [{ code, name }] as saved by the admin. A code that is on the official lists by now keeps its official place. */
-export function setAddedOffices(list) {
-  added.clear();
+/**
+ * What the admin saved. list: added offices [{ code, name }]; a code that is on the official lists by now keeps its official place.
+ * changed: [{ code, name, hidden }] for offices that belong to the area anyway: another name ('' = as before) or left out of its menus.
+ */
+export function setAreaOffices(list, changed = []) {
+  added.clear(); edits.clear();
   for (const o of list || []) if (!OFFICE_NAMES.has(o.code)) added.set(o.code, { code: o.code, name: o.name || '', province: AREA });
+  for (const o of changed || []) edits.set(o.code, { name: o.name || '', hidden: !!o.hidden });
 }
 export const isAdded = code => added.has(code);
+/** Left out of the menus of the area by the admin. The menus of the whole region still count it. */
+export const isHidden = code => !!edits.get(code)?.hidden;
+/** The name the admin gave, '' when there is none. It goes before the names in the lists and in the report data. */
+export const givenName = code => edits.get(code)?.name || added.get(code)?.name || '';
+export const officeName = code => givenName(code) || OFFICE_NAMES.get(code) || '';
 /** The office that supervises a counter, '' for an ordinary office. */
 export const parentOf = code => COUNTERS.get(code)?.parent || '';
 /** A counter code without its leading zeros (Excel stored it as a number) is completed; any other code stays as written. */

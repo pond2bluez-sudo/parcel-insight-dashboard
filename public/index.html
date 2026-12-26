@@ -24,14 +24,14 @@
     <div class="navlist">
       <button class="nav active" data-cat="all"><span class="navicon" data-ic="grid"></span><span>ภาพรวมทั้งหมด</span></button>
       <button class="nav" data-cat="cod"><span class="navicon" data-ic="cash"></span><span>COD Reminder</span></button>
-      <button class="nav" data-cat="return"><span class="navicon" data-ic="ret"></span><span>Return Minder</span></button>
+      <button class="nav" data-cat="return"><span class="navicon" data-ic="ret"></span><span>Return Reminder</span></button>
       <button class="nav" data-cat="movement"><span class="navicon brandpair" data-brands></span><span>Shopee / TikTok</span></button>
     </div>
     <div class="sidetitle" data-mini="ชม.">รายงาน ปจ.เชียงใหม่</div>
     <div class="navlist">
       <button class="nav" data-cat="cm:all" data-tip="ภาพรวม · ปจ.เชียงใหม่"><span class="navicon" data-ic="grid"></span><span>ภาพรวม</span></button>
       <button class="nav" data-cat="cm:cod" data-tip="COD Reminder · ปจ.เชียงใหม่"><span class="navicon" data-ic="cash"></span><span>COD Reminder</span></button>
-      <button class="nav" data-cat="cm:return" data-tip="Return Minder · ปจ.เชียงใหม่"><span class="navicon" data-ic="ret"></span><span>Return Minder</span></button>
+      <button class="nav" data-cat="cm:return" data-tip="Return Reminder · ปจ.เชียงใหม่"><span class="navicon" data-ic="ret"></span><span>Return Reminder</span></button>
       <button class="nav" data-cat="cm:movement" data-tip="Shopee / TikTok · ปจ.เชียงใหม่"><span class="navicon brandpair" data-brands></span><span>Shopee / TikTok</span></button>
       <button class="nav hidden" id="areaNav" data-cat="cm:offices" data-tip="ตั้งค่าที่ทำการ ปจ.เชียงใหม่ (ผู้ดูแล)"><span class="navicon" data-ic="gear"></span><span>ตั้งค่าที่ทำการ</span></button>
     </div>
@@ -112,7 +112,7 @@
         <div class="combowrap" id="codCombo"></div>
       </article>
       <article class="card panel" id="retDonutCard">
-        <div class="panelhead"><div class="withic"><span class="hic red" data-ic="pie"></span><h2>สัดส่วน RETURN นำจ่ายไม่สำเร็จตามช่วงวัน</h2><p class="sub" id="retDonutSub"></p></div><span class="bdpill ret">สัดส่วน</span></div>
+        <div class="panelhead"><div class="withic"><span class="hic red" data-ic="pie"></span><h2>Return Reminder ชิ้นงานที่ยังนำจ่ายไม่สำเร็จ ตามช่วงวัน</h2><p class="sub" id="retDonutSub"></p></div><span class="bdpill ret">สัดส่วน</span></div>
         <div id="retDonut"></div>
       </article>
       <article class="card hidden" id="codTopCard">
@@ -215,7 +215,7 @@
 
     <section class="card hidden" id="autoPanel" aria-label="สถานะการส่งข้อมูลอัตโนมัติ (ผู้ดูแล)">
       <div class="tablehead">
-        <div class="withic"><span class="hic blue" data-ic="refresh"></span><h2>สถานะการส่งข้อมูลอัตโนมัติ <span class="lock">ผู้ดูแลเท่านั้น</span></h2><p class="sub">ผลการดึงข้อมูลจาก QMS และส่งขึ้นเว็บ ของแต่ละเครื่องที่ติดตั้งส่วนเสริม</p></div>
+        <div class="withic"><span class="hic blue" data-ic="refresh"></span><h2>สถานะการส่งข้อมูลอัตโนมัติ <span class="lock">ผู้ดูแลเท่านั้น</span></h2><p class="sub">ผลการดึงข้อมูลจาก QMS และส่งขึ้นเว็บ ของแต่ละเครื่องที่ติดตั้งส่วนเสริม เครื่องหลักเป็นผู้ดึงตามเวลา เครื่องอื่นเป็นเครื่องสำรอง</p></div>
       </div>
       <div id="autoBody"></div>
     </section>

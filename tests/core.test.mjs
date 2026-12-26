@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {
   buildPoints, trendRows, daySummary, comparePoints, summarize, extractRecords, parseQuantity, thaiDate, bangkokNow,
   officeComparison, scopeUploads, normalizeGroup, minutesFrom, timeLabel, groupSnapshot, mergeOffices, officeOverview,
-  shipperReport, validGroup, provinceOf, groupLabel, comboLabel, areaUploads, splitDb
+  shipperReport, validGroup, provinceOf, groupLabel, comboLabel, areaUploads, nameOffices, splitDb
 } from '../public/js/core.mjs';
-import { COUNTERS, OFFICE_NAMES, parentOf, setAddedOffices } from '../public/js/offices.mjs';
+import { COUNTERS, OFFICE_NAMES, officeName, parentOf, setAreaOffices } from '../public/js/offices.mjs';
 
 const D = '2026-12-21';
 const up = (time, qty, extra = {}) => ({ id: time, source: 'upload', category: 'return', group: '1-4', reportDate: D, dataAt: `${D}T${time}`, totalQty: qty, totalAmount: null, offices: [], ...extra });
@@ -354,10 +354,29 @@ test('area: 50xxx and the listed counters, other provinces left out, totals are 
     offices: [{ code: '50000', name: 'ก', qty: 10, amount: 100.1 }, { code: '51000', name: 'ข', qty: 100, amount: 1000 }, { code: '00187', name: 'ค', qty: 5, amount: 50.1 }, { code: '00052', name: 'ง', qty: 30, amount: 300 }, { code: '00777', name: 'จ', qty: 5, amount: 50.1 }] };
   const cut = () => { const [u] = areaUploads([set]); return [u.offices.map(o => o.code).join(), u.totalQty, u.totalAmount, u.officeCount]; };
   assert.deepEqual(cut(), ['50000,00187', 15, 150.2, 2]);
-  setAddedOffices([{ code: '00777', name: 'จ' }, { code: '51000', name: 'ข' }]); // a code of another province office keeps its place
-  try { assert.deepEqual(cut(), ['50000,00187,00777', 20, 200.3, 3]); assert.equal(provinceOf('51000'), 'ปจ.ลำพูน'); } finally { setAddedOffices([]); }
+  setAreaOffices([{ code: '00777', name: 'จ' }, { code: '51000', name: 'ข' }]); // a code of another province office keeps its place
+  try { assert.deepEqual(cut(), ['50000,00187,00777', 20, 200.3, 3]); assert.equal(provinceOf('51000'), 'ปจ.ลำพูน'); } finally { setAreaOffices([]); }
+  setAreaOffices([], [{ code: '50000', name: '', hidden: true }]); // deleted from the menus of the area: not counted there, still counted for the region
+  try { assert.deepEqual(cut(), ['00187', 5, 50.1, 1]); assert.equal(provinceOf('50000'), 'ปจ.เชียงใหม่'); } finally { setAreaOffices([]); }
+  assert.deepEqual(cut(), ['50000,00187', 15, 150.2, 2]);
   assert.equal(set.totalQty, 150); assert.equal(set.offices.length, 5);
   for (const c of ['00174', '00187', '00263', '00292', '00258', '00337', '00443', '00445', '00152']) assert.equal(provinceOf(c), 'ปจ.เชียงใหม่', c);
+});
+test('area: names given by the admin go before the lists and the report data; figures stay', () => {
+  const D = '2026-12-25', sets = [
+    { category: 'movement', group: '89759', dataAt: D + 'T08:00', reportDate: D, totalQty: 12, totalAmount: null, offices: [{ code: '50000', name: 'เชียงใหม่', qty: 7 }, { code: '00777', name: 'เดิม', qty: 5 }] },
+    { category: 'return', group: '5', dataAt: D + 'T08:00', reportDate: D, totalQty: 3, totalAmount: null, offices: [{ code: '51000', name: 'ลำพูน', qty: 3 }] }];
+  assert.equal(nameOffices(sets)[0], sets[0]); // nothing given: the same sets
+  setAreaOffices([{ code: '00777', name: 'ชื่อที่เพิ่ม' }], [{ code: '50000', name: 'ชื่อใหม่' }, { code: '50110', name: 'ฝางใหม่' }, { code: '50140', name: '', hidden: true }]);
+  try {
+    const [a, b] = nameOffices(sets);
+    assert.deepEqual(a.offices, [{ code: '50000', name: 'ชื่อใหม่', qty: 7 }, { code: '00777', name: 'ชื่อที่เพิ่ม', qty: 5 }]); assert.equal(b, sets[1]);
+    assert.equal(sets[0].offices[0].name, 'เชียงใหม่'); assert.equal(officeName('50140'), OFFICE_NAMES.get('50140'));
+    const of = area => shipperReport(sets, '', area).provinces.find(p => p.name === 'ปจ.เชียงใหม่'), whole = of(false), own = of(true);
+    assert.deepEqual(whole.offices.map(o => [o.name, o.total]), [['ชื่อใหม่', 7], ['ชื่อที่เพิ่ม', 5]]);
+    assert.equal(whole.idle.find(o => o.code === '50110').name, 'ฝางใหม่');
+    assert.ok(whole.idle.some(o => o.code === '50140')); assert.ok(!own.idle.some(o => o.code === '50140')); assert.equal(whole.listed - own.listed, 1); assert.equal(whole.total, own.total);
+  } finally { setAreaOffices([]); }
 });
 test('area: an unusable total stays unusable, and a set without its offices is a true 0', () => {
   const [bad, none] = areaUploads([{ totalQty: null, totalAmount: null, offices: [] }, { totalQty: 9, totalAmount: null, offices: [{ code: '57000', qty: 9 }] }]);

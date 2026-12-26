@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS auto_rounds (
   machine TEXT NOT NULL DEFAULT '',              -- the name given to the computer in the extension
   version TEXT NOT NULL DEFAULT '',
   site TEXT NOT NULL DEFAULT '',
-  level TEXT NOT NULL,                           -- good | part | bad
+  level TEXT NOT NULL,                           -- good | part | bad | idle (stood by for the main computer)
   summary TEXT NOT NULL DEFAULT '',
   ended TEXT NOT NULL DEFAULT '',
   next_at TEXT,                                  -- when this computer reads next; NULL = its timer or its sending is off
@@ -72,4 +72,21 @@ CREATE TABLE IF NOT EXISTS area_offices (
   name TEXT NOT NULL DEFAULT '',
   added_at TEXT NOT NULL,                        -- UTC ISO-8601
   PRIMARY KEY(area, code)
+);
+
+-- Offices that belong to that province office anyway: another name, or left out of its menus. Report data is not changed.
+CREATE TABLE IF NOT EXISTS area_edits (
+  area TEXT NOT NULL,
+  code TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',                 -- '' = the name in the lists or in the report data
+  hidden INTEGER NOT NULL DEFAULT 0,             -- 1 = deleted from the menus of the area
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY(area, code)
+);
+
+-- Settings made on the website, for example main_machine: the name of the computer that reads QMS at the set times.
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL
 );

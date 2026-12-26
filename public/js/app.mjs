@@ -1,12 +1,12 @@
 import {
   CATEGORIES, CATEGORY_KEYS, groupLabel, comboLabel, isDate, bangkokNow, addDays, thaiDate, timeLabel, durationLabel,
   isReturnGroup, fmtInt, fmtMoney, fmtPct, findHeaderRow, detectColumns, extractRecords, summarize,
-  scopeUploads, buildPoints, trendRows, daySummary, officeComparison, comparePoints, comboOf, groupSnapshot, officeOverview, areaUploads, splitDb
+  scopeUploads, buildPoints, trendRows, daySummary, officeComparison, comparePoints, comboOf, groupSnapshot, officeOverview, areaUploads, nameOffices, splitDb
 } from './core.mjs';
 import { renderLineChart, changeText } from './chart.mjs';
 import { renderBreakdown, initBreakdown } from './breakdown.mjs';
 import { ic, brandIc, ownerTag, hydrateIcons } from './icons.mjs';
-import { AREA, OFFICE_NAMES, parentOf, setAddedOffices } from './offices.mjs';
+import { AREA, officeName, parentOf, setAreaOffices } from './offices.mjs';
 import { drawArea, initArea } from './area.mjs';
 import { initTheme, initFontSize, initNav, initPrint, isDark, notice, warn } from './theme.mjs';
 import { initCapture } from './capture.mjs';
@@ -20,7 +20,7 @@ const COLORS_LIGHT = { all: '#0f2a5f', cod: '#e2231a', return: '#1d4ed8', moveme
 const COLORS_DARK = { all: '#c7d2fe', cod: '#ff5a4f', return: '#60a5fa', movement: '#fbbf24' };
 const COLORS = new Proxy({}, { get: (_, k) => (isDark() ? COLORS_DARK : COLORS_LIGHT)[k] });
 const GROUP_COLORS = ['#e2231a', '#1d4ed8', '#f59e0b', '#0d9488', '#7c3aed'];
-const TITLES = { all: 'ภาพรวมทั้งหมด', cod: 'COD Reminder', return: 'Return Minder', movement: 'Shopee / TikTok' };
+const TITLES = { all: 'ภาพรวมทั้งหมด', cod: 'COD Reminder', return: 'Return Reminder', movement: 'Shopee / TikTok' };
 // Two sets of menus over the same data: the whole region, and ปจ.เชียงใหม่ ('cm:' in front of the menu key).
 const MENUS = { ...TITLES, ...Object.fromEntries(Object.entries(TITLES).map(([k, t]) => ['cm:' + k, `${k === 'all' ? 'ภาพรวม' : t} · ${AREA}`])) };
 
@@ -109,10 +109,10 @@ async function load() {
 /** The newest earlier Shopee / TikTok report, while the chosen day has none of its own (its files come later in the day). Null otherwise. */
 const standIn = () => (state.category === 'movement' && state.shipLast && !state.uploads.some(u => u.category === 'movement') ? state.shipLast : null);
 const shownDate = () => standIn()?.date ?? state.date;
-const splits = new WeakMap(); // stored sets → the same sets with DB 2–4 apart in COD
+let splits = new WeakMap(); // stored sets → the same sets with DB 2–4 apart in COD and the names the admin gave
 let areaCuts = new WeakMap(); // sets → the same sets with the offices of ปจ.เชียงใหม่ only
 function ofArea(stored) {
-  if (!splits.has(stored)) splits.set(stored, splitDb(stored));
+  if (!splits.has(stored)) splits.set(stored, nameOffices(splitDb(stored)));
   const list = splits.get(stored);
   if (!state.area) return list;
   if (!areaCuts.has(list)) areaCuts.set(list, areaUploads(list));
@@ -350,7 +350,7 @@ function renderOffices(points, rows) {
     return chip(trendCls(r.diff), `${fmtInt(Math.abs(r.diff))}${r.pct == null ? '' : ` · ${fmtPct(Math.abs(r.pct))}`}`);
   };
   $('topChart').innerHTML = top.length ? top.map(r => `<div class="bar"><div class="rk">${r.rank}</div>
-    <div><div class="nm"><small>${esc(r.code)}</small>${esc(r.name || OFFICE_NAMES.get(r.code))}${ownerTag(r.code)}</div><div class="track"><div class="fill" style="width:${(r.qty / max) * 100}%"></div></div></div>
+    <div><div class="nm"><small>${esc(r.code)}</small>${esc(r.name || officeName(r.code))}${ownerTag(r.code)}</div><div class="track"><div class="fill" style="width:${(r.qty / max) * 100}%"></div></div></div>
     <div class="val">${fmtInt(r.qty)}${changeCell(r)}</div></div>`).join('') : `<div class="empty">${p.qty == null ? warn('จำนวนชิ้นของช่วงนี้ไม่ถูกต้อง จึงไม่จัดอันดับ', 'ไม่มีข้อมูล') : 'ไม่มีรายการที่ทำการ'}</div>`;
   $('goneNote').textContent = notice.on && result.gone.length ? `มี ${result.gone.length} ที่ทำการที่พบใน ${row.base.label} น. แต่ไม่พบในชุดข้อมูล ${p.label} น. (แสดงในตารางด้านล่าง ไม่ถือเป็นศูนย์)` : '';
   const isCod = state.category === 'cod';
@@ -366,7 +366,7 @@ function renderOffices(points, rows) {
   const page = officePage(list);
   const isRet = state.category === 'return';
   $('officeTable').innerHTML = `<thead><tr><th class="num">อันดับ</th><th>รหัสที่ทำการ</th><th>ชื่อที่ทำการ</th><th class="num">จำนวนชิ้นคงค้าง</th>${isCod ? '<th class="num">เงินค้างส่ง (บาท)</th>' : ''}<th class="num">ยอดช่วงเทียบ</th><th class="num">ผลต่าง</th><th class="num">% เปลี่ยนแปลง</th><th>สถานะ</th></tr></thead>
-    <tbody>${page.map(r => `<tr><td class="num">${r.rank ?? '—'}</td><td class="strong">${esc(r.code)}</td><td>${esc(r.name || OFFICE_NAMES.get(r.code))}${ownerTag(r.code)}</td>
+    <tbody>${page.map(r => `<tr><td class="num">${r.rank ?? '—'}</td><td class="strong">${esc(r.code)}</td><td>${esc(r.name || officeName(r.code))}${ownerTag(r.code)}</td>
       <td class="num qty${isRet && r.status !== 'gone' && r.qty > 0 ? ' blink' : ''}">${r.status === 'gone' ? '<span class="t-none">ไม่พบ</span>' : fmtInt(r.qty)}</td>${isCod ? `<td class="num${r.status !== 'gone' && r.amount > 0 ? ' blink' : ''}">${r.status === 'gone' ? '—' : fmtMoney(r.amount)}</td>` : ''}
       <td class="num">${r.baseQty == null ? '—' : fmtInt(r.baseQty)}</td>
       <td class="num">${r.diff == null ? '—' : chip(trendCls(r.diff), `${r.diff > 0 ? '+' : ''}${fmtInt(r.diff)}`)}</td>
@@ -423,12 +423,12 @@ function renderOfficeOverview() {
   $('officeSummary').innerHTML =
     tile('cod', 'COD ค้างส่งเงิน · ชิ้นงานทั้งหมด', v.cod && v.cod.qty != null ? fmtInt(v.cod.qty) : '—', 'ชิ้น', 'ข้อมูล ณ ' + at(v.cod) + (notice.on && v.cod?.invalid.length ? ' · จำนวนไม่ถูกต้อง ' + v.cod.invalid.map(groupLabel).join(', ') : '')) +
     tile('money', 'COD จำนวนเงินค้างส่งทั้งหมด', v.cod && v.cod.amount != null ? fmtMoney(v.cod.amount) : '—', 'บาท', 'รวมทุกช่วงวันที่มีข้อมูล') +
-    tile('ret', 'Return Minder · ชิ้นงานทั้งหมด', v.ret && v.ret.qty != null ? fmtInt(v.ret.qty) : '—', 'ชิ้น', 'ข้อมูล ณ ' + at(v.ret) + (v.ret ? ' · วิกฤต 8-15 วัน ' + fmtInt(v.ret.crit) + ' ชิ้น' : '')) +
+    tile('ret', 'Return Reminder · ชิ้นงานทั้งหมด', v.ret && v.ret.qty != null ? fmtInt(v.ret.qty) : '—', 'ชิ้น', 'ข้อมูล ณ ' + at(v.ret) + (v.ret ? ' · วิกฤต 8-15 วัน ' + fmtInt(v.ret.crit) + ' ชิ้น' : '')) +
     (v.ship ? ['shopee', 'tiktok'].map(k => tile(k, (k === 'shopee' ? 'Shopee' : 'TikTok') + ' · ชิ้นงานคงค้าง', v.ship[k] == null ? '—' : fmtInt(v.ship[k]), 'ชิ้น', v.ship[k] == null ? 'ไม่มีข้อมูล' : 'ข้อมูล ณ ' + at(v.ship))).join('') : '') +
     (v.mov ? tile('mov', 'Movement เดิม · ชิ้นงานทั้งหมด', fmtInt(v.mov.qty), 'ชิ้น', 'ข้อมูล ณ ' + at(v.mov)) : '') +
     tile('ofc', 'จำนวนที่ทำการที่มีงานคงค้าง', fmtInt(v.rows.filter(r => r.total > 0).length), 'แห่ง', 'จาก COD และ Return');
   const sum = key => rows.reduce((s, r) => s + (r[key] || 0), 0);
-  const cell = (key, r) => key === 'code' ? '<td class="strong">' + esc(r.code) + '</td>' : key === 'name' ? '<td>' + esc(r.name || OFFICE_NAMES.get(r.code)) + ownerTag(r.code) + '</td>'
+  const cell = (key, r) => key === 'code' ? '<td class="strong">' + esc(r.code) + '</td>' : key === 'name' ? '<td>' + esc(r.name || officeName(r.code)) + ownerTag(r.code) + '</td>'
     : key === 'codAmount' ? '<td class="num money">' + (r.codAmount == null ? '—' : fmtMoney(r.codAmount)) + '</td>'
     : key === 'retCrit' ? '<td class="num">' + (r.retCrit ? '<span class="chg up">' + fmtInt(r.retCrit) + '</span>' : '<span class="t-none">0</span>') + '</td>'
     : key === 'total' ? '<td class="num qty">' + fmtInt(r.total) + '</td>'
@@ -478,7 +478,7 @@ function renderExec() {
   $('execGrid').innerHTML = [
     item('cod', ic('cash'), 'COD ค้างส่งเงิน', cod && cod.totalQty != null ? fmtInt(cod.totalQty) + ' <small>ชิ้น</small>' : '<span class="t-none">ไม่มีข้อมูล</span>',
       cod ? [cod.totalAmount == null ? '' : '<span class="ecap">เงินค้างส่ง</span><b class="money">' + fmtMoney(cod.totalAmount) + '</b> <small>บาท</small>', trendOf('cod'), cod5 && !cod5.missing ? 'ค้างส่ง 5 วัน: ' + (cod5.qty > 0 ? '<b class="t-up">' + fmtInt(cod5.qty) + ' ชิ้น</b>' : '<b class="t-down">0 ชิ้น ✓</b>') : '', miss(cod)] : []),
-    item('ret', ic('ret'), 'Return นำจ่ายไม่สำเร็จ', ret && ret.totalQty != null ? fmtInt(ret.totalQty) + ' <small>ชิ้น</small>' : '<span class="t-none">ไม่มีข้อมูล</span>',
+    item('ret', ic('ret'), 'Return Reminder <span class="lpart">ชิ้นงานที่ยังนำจ่ายไม่สำเร็จ</span>', ret && ret.totalQty != null ? fmtInt(ret.totalQty) + ' <small>ชิ้น</small>' : '<span class="t-none">ไม่มีข้อมูล</span>',
       ret ? ['<span class="ecap">วิกฤต 8-15 วัน</span>' + (crit > 0 ? '<b class="money">' + fmtInt(crit) + '</b> <small>ชิ้น</small>' + (ret.totalQty ? ' (' + fmtPct((crit / ret.totalQty) * 100) + ')' : '') : '<b class="t-down">0 ชิ้น ✓</b>'), trendOf('return'), miss(ret)] : []),
     item('focus', ic('flag'), 'ที่ทำการที่ควรเร่งติดตาม', topCod || topCrit ? '' : '<span class="t-none">—</span>', [
       topCod ? '<span class="ecap">COD เงินค้างสูงสุด</span><b class="ename">' + esc(topCod.name || topCod.code) + '</b><b class="money">' + fmtMoney(topCod.codAmount) + '</b> <small>บาท · ' + fmtInt(topCod.codQty) + ' ชิ้น</small>' : '',
@@ -531,15 +531,17 @@ async function removeUpload(id) {
 }
 
 /* ---------- admin: rounds of the Chrome extension ---------- */
-const ROUND = { good: ['สำเร็จ', 'down'], part: ['สำเร็จบางส่วน', 'warn'], bad: ['ไม่สำเร็จ', 'up'] };
+const ROUND = { good: ['สำเร็จ', 'down'], part: ['สำเร็จบางส่วน', 'warn'], bad: ['ไม่สำเร็จ', 'up'], idle: ['สำรอง', 'none'] }; // idle: the main computer was on duty
 const ITEM = { sent: 'ส่งขึ้นเว็บแล้ว', same: 'ไม่มีข้อมูลใหม่', error: 'อ่านไม่สำเร็จ (ข้าม)', refused: 'ส่งไม่สำเร็จ (ข้าม)', waiting: 'รอส่ง', held: 'รอตรวจ', later: 'รออ่านใหม่', unread: 'ยังไม่ได้อ่าน', skipped: 'ไม่ได้ดึง' };
 const OVERDUE = 45; // minutes after the planned time; a round may wait 20 minutes for a sign-in
-const ROUND_PAGE = 10;
-let roundsHtml = '', autoRounds = [], roundPage = 1;
+const ROUND_PAGE = 10, STANDS_BY = '0.8.0'; // the first version of the extension that knows the main computer
+let roundsHtml = '', autoRounds = [], autoMain = '', roundPage = 1;
+const plainName = v => String(v ?? '').trim().toLowerCase(), isMain = r => !!autoMain && plainName(r.machine) === plainName(autoMain);
+const before = (a, b) => { const [x, y] = [a, b].map(v => String(v || '0').split('.').map(Number)); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
 async function refreshRounds() {
   if (!state.admin) return;
   let html;
-  try { autoRounds = (await api('rounds')).rounds; html = roundsView(autoRounds); } catch (e) { html = `<p class="autonone">อ่านสถานะไม่สำเร็จ: ${esc(e.message)}</p>`; }
+  try { ({ rounds: autoRounds, main: autoMain } = await api('rounds')); html = roundsView(autoRounds); } catch (e) { html = `<p class="autonone">อ่านสถานะไม่สำเร็จ: ${esc(e.message)}</p>`; }
   drawRounds(html);
 }
 function drawRounds(html) {
@@ -555,23 +557,32 @@ function roundsView(rounds) {
   }
   const n = bangkokNow(), minutes = at => Date.parse(at + ':00Z') / 60e3, now = minutes(`${n.date}T${n.time}`);
   let care = 0; // computers that need a look
-  const cards = [...newest.values()].map(r => {
-    const t = told.get(r.machineId), late = t.nextAt && now - minutes(t.nextAt) > OVERDUE, [word, tone] = late ? ['ขาดรายงาน', 'up'] : ROUND[r.level];
+  const onDuty = t => t?.nextAt && now - minutes(t.nextAt) <= OVERDUE, mains = [...told.values()].filter(isMain).sort((a, b) => (a.reportedAt < b.reportedAt ? 1 : -1)), main = mains[0];
+  const cards = [...newest.values()].sort((a, b) => isMain(told.get(b.machineId)) - isMain(told.get(a.machineId))).map(r => {
+    const t = told.get(r.machineId), late = t.nextAt && now - minutes(t.nextAt) > OVERDUE, spare = !isMain(t) && onDuty(main), [word, tone] = late ? ['ขาดรายงาน', spare ? 'none' : 'up'] : ROUND[r.level];
     const bad = r.items.filter(i => !['sent', 'same'].includes(i.state)), all = r.items.length, done = all - bad.length;
-    if (tone !== 'down') care++;
-    return `<div class="autocard ${tone}"><div class="autotop"><b>${nameOf(t)}</b><span class="pill ${tone}">${word}</span></div>
+    if (!['down', 'none'].includes(tone) || (isMain(t) && !t.nextAt)) care++;
+    return `<div class="autocard ${tone}"><div class="autotop"><b>${nameOf(t)}</b>${isMain(t) ? '<span class="pill info">เครื่องหลัก</span>' : ''}<span class="pill ${tone}">${word}</span></div>
       ${late ? `<p class="t-up">ยังไม่มีรายงานของรอบ ${when(t.nextAt)} เครื่องหรือ Chrome อาจปิดอยู่ หรือยังไม่ได้เข้าสู่ระบบเว็บนี้ในเครื่องนั้น</p>` : ''}
       ${all ? `<div class="autobar" role="img" aria-label="ขึ้นเว็บแล้ว ${done} จาก ${all} รายการ"><i style="width:${Math.round(done / all * 100)}%"></i></div>` : ''}
       <dl><div><dt>รอบล่าสุด</dt><dd>${when(r.roundAt)}</dd></div><div><dt>ขึ้นเว็บแล้ว</dt><dd>${all ? `${done}/${all} รายการ` : '—'}</dd></div><div><dt>รอบถัดไป</dt><dd>${t.nextAt ? when(t.nextAt) : 'ไม่ได้ตั้งเวลา'}</dd></div></dl>
       <p>${esc(r.text)}</p>${r.ended && r.ended !== r.text ? `<p>${esc(r.ended)}</p>` : ''}
       ${bad.length ? `<ul>${bad.map(i => `<li><b>${esc(i.name)}</b> ${ITEM[i.state]}${i.why ? ': ' + esc(i.why) : ''}</li>`).join('')}</ul>` : ''}
-      <p class="sub">${r.site ? 'ผ่าน ' + esc(r.site) + ' · ' : ''}ส่วนเสริมรุ่น ${esc(t.version || '—')}</p></div>`;
+      <div class="autofoot"><p class="sub">${r.site ? 'ผ่าน ' + esc(r.site) + ' · ' : ''}ส่วนเสริมรุ่น ${esc(t.version || '—')}</p>${isMain(t) ? '' : t.machine ? `<button class="btn small" type="button" data-main="${esc(t.machine)}">ตั้งเป็นเครื่องหลัก</button>` : '<span class="sub">ตั้งชื่อเครื่องในส่วนเสริมก่อน จึงตั้งเป็นเครื่องหลักได้</span>'}</div></div>`;
   });
-  const timed = [...told.values()].filter(t => t.nextAt && now - minutes(t.nextAt) <= OVERDUE);
+  const old = onDuty(main) ? [...told.values()].filter(t => !isMain(t) && onDuty(t) && before(t.version, STANDS_BY)) : [], twins = mains.filter(onDuty), instead = onDuty(main) ? [] : [...told.values()].filter(onDuty);
+  const box = (good, title, text) => `<div class="autoduty${good ? '' : ' warn'}">${ic(good ? 'check' : 'alert')}<div><b>${title}</b><span>${text}</span></div></div>`, name = esc(autoMain);
+  const duty = !main ? box(false, `เครื่องหลัก: ${name} ยังไม่มีรายงานเข้ามา`, `ในเครื่องนั้น เปิดส่วนเสริม แท็บ "ตั้งค่า" ใส่ "ชื่อเครื่องนี้" เป็น ${name} เปิดดึงตามเวลาและส่งขึ้นเว็บ แล้วบันทึก ระหว่างนี้เครื่องอื่นที่ตั้งเวลาไว้ยังดึงข้อมูลตามปกติ`)
+    : !main.nextAt ? box(false, `เครื่องหลัก: ${name} ยังไม่ได้ตั้งเวลา`, 'เปิด "ดึงข้อมูลตามเวลา" และ "ส่งขึ้นเว็บจริงอัตโนมัติ" ในส่วนเสริมของเครื่องนั้น ระหว่างนี้เครื่องสำรองที่ตั้งเวลาไว้จะดึงแทน')
+    : !onDuty(main) ? box(false, `เครื่องหลัก: ${name} ขาดรายงานตั้งแต่รอบ ${when(main.nextAt)}`, 'เครื่องสำรองที่ตั้งเวลาไว้จะดึงแทนในรอบถัดไปของเครื่องนั้น จนกว่าเครื่องหลักจะกลับมา')
+    : box(true, `เครื่องหลัก: ${name} ทำหน้าที่อยู่`, `รอบถัดไป ${when(main.nextAt)} · เครื่องอื่นเป็นเครื่องสำรอง`);
+  const clash = (instead.length > 1 ? box(false, `มี ${instead.length} เครื่องเปิดดึงข้อมูลตามเวลาพร้อมกัน`, `${instead.map(nameOf).join(', ')} จะดึงพร้อมกันจนกว่าเครื่องหลักจะทำหน้าที่ ระหว่างนี้ควรเปิดไว้เครื่องเดียว`) : '')
+    + (twins.length > 1 ? box(false, `มี ${twins.length} เครื่องใช้ชื่อ ${name}`, 'ทุกเครื่องที่ใช้ชื่อนี้จะดึงข้อมูลตามเวลาพร้อมกัน กรุณาตั้งชื่อให้ต่างกัน') : '')
+    + (old.length ? box(false, `${old.map(nameOf).join(', ')} ยังดึงข้อมูลตามเวลาด้วย`, `ส่วนเสริมรุ่นก่อน ${STANDS_BY} ยังไม่รู้จักเครื่องหลัก กรุณาอัปเดตส่วนเสริม หรือปิด "ดึงข้อมูลตามเวลา" ในเครื่องนั้น`) : '');
   const pages = Math.ceil(rounds.length / ROUND_PAGE);
   roundPage = Math.min(Math.max(1, roundPage), pages);
   const from = (roundPage - 1) * ROUND_PAGE, page = rounds.slice(from, from + ROUND_PAGE);
-  return `<p class="autosum ${care ? 'warn' : 'down'}">${care ? `ต้องตรวจ ${care} จาก ${cards.length} เครื่อง` : `ทำงานปกติทั้ง ${cards.length} เครื่อง`}</p>${timed.length > 1 ? `<div class="setalert">${ic('alert')}<div><b>มี ${timed.length} เครื่องเปิดดึงข้อมูลตามเวลาพร้อมกัน</b><span>${timed.map(nameOf).join(', ')} · ควรเปิดเพียงเครื่องเดียว เพื่อไม่ให้มีข้อมูลซ้ำหลายเวลา</span></div></div>` : ''}
+  return `${duty}${clash}<p class="autosum ${care ? 'warn' : 'down'}">${care ? `ต้องตรวจ ${care} จาก ${cards.length} เครื่อง` : `ทำงานปกติทั้ง ${cards.length} เครื่อง`}</p>
     <div class="autogrid">${cards.join('')}</div>
     <h3 class="autohead">ประวัติการทำงาน</h3>
     <div class="scroll"><table class="table"><thead><tr><th>รอบ</th><th>เครื่อง</th><th>เริ่มโดย</th><th>ผล</th><th>รายละเอียด</th></tr></thead><tbody>${page.map(r => `<tr><td class="strong">${when(r.roundAt)}</td><td>${nameOf(r)}</td><td>${{ timer: 'ตามเวลา', later: 'อ่านซ้ำ' }[r.by] || 'กดเอง'}</td><td><span class="pill ${ROUND[r.level][1]}">${ROUND[r.level][0]}</span></td>
@@ -635,7 +646,7 @@ async function checkSession() {
   $('adminBtn').textContent = state.admin ? 'ออกจากระบบ' : 'เข้าสู่ระบบผู้ดูแล';
   if (!state.admin && inSettings()) setCategory('cm:all');
   renderFrame();
-  if (!state.admin) { $('autoBody').innerHTML = roundsHtml = ''; autoRounds = []; roundPage = 1; }
+  if (!state.admin) { $('autoBody').innerHTML = roundsHtml = autoMain = ''; autoRounds = []; roundPage = 1; }
   $('footNote').classList.toggle('hidden', !state.admin);
   if (state.admin !== before && state.trendRows) render(); // before the first load there is nothing to draw again
   if (state.admin) { refreshTimeChips(); refreshQueue(); refreshStorage(); refreshRounds(); }
@@ -947,11 +958,11 @@ function initUpload() {
 
 /* ---------- offices of ปจ.เชียงใหม่ ---------- */
 let areaPage;
-const recount = () => { areaCuts = new WeakMap(); render(); };
-/** The offices an admin added. Without an answer the menus use the official lists alone, and the admin is told. */
+const recount = () => { splits = new WeakMap(); areaCuts = new WeakMap(); render(); };
+/** The offices an admin added, renamed or left out. Without an answer the menus use the official lists alone, and the admin is told. */
 async function loadArea() {
-  try { setAddedOffices((await api('area')).offices); if (state.trendRows) recount(); }
-  catch { if (state.admin) toast('อ่านรายชื่อที่ทำการที่เพิ่มไว้ไม่สำเร็จ เมนู ' + AREA + ' จึงแสดงเฉพาะชุดหลัก'); }
+  try { const r = await api('area'); setAreaOffices(r.offices, r.edits); if (state.trendRows) recount(); }
+  catch { if (state.admin) toast('อ่านรายชื่อที่ทำการที่ตั้งค่าไว้ไม่สำเร็จ เมนู ' + AREA + ' จึงแสดงตามรายชื่อหลัก'); }
 }
 
 /* ---------- boot ---------- */
@@ -985,6 +996,12 @@ function init() {
   $('officePager').addEventListener('click', e => { const b = e.target.closest('[data-page]'); if (b && !b.disabled) { state.officePage = Number(b.dataset.page); render(); $('officeTable').closest('section').scrollIntoView({ block: 'start', behavior: 'smooth' }); } });
   $('setSearch').oninput = () => { state.setPage = 1; renderSets(); };
   $('autoBody').addEventListener('click', e => { const b = e.target.closest('[data-page]'); if (b && !b.disabled) { roundPage = Number(b.dataset.page); drawRounds(roundsView(autoRounds)); $('autoBody').querySelector('.autohead').scrollIntoView({ block: 'start', behavior: 'smooth' }); } });
+  $('autoBody').addEventListener('click', async e => {
+    const name = e.target.closest('[data-main]')?.dataset.main;
+    if (!name || !confirm(`ตั้ง ${name} เป็นเครื่องหลักในการดึงข้อมูลตามเวลา?\nเครื่องอื่นจะเป็นเครื่องสำรอง และดึงแทนเฉพาะเมื่อเครื่องหลักขาดรายงาน`)) return;
+    try { await api('rounds/main', { method: 'POST', body: JSON.stringify({ machine: name }) }); toast(`ตั้ง ${name} เป็นเครื่องหลักแล้ว`); } catch (err) { toast('ตั้งเครื่องหลักไม่สำเร็จ: ' + err.message); }
+    refreshRounds();
+  });
   $('setPager').addEventListener('click', e => { const b = e.target.closest('[data-page]'); if (b && !b.disabled) { state.setPage = Number(b.dataset.page); renderSets(); $('setTable').closest('section').scrollIntoView({ block: 'start', behavior: 'smooth' }); } });
   $('officeTable').addEventListener('click', e => {
     const h = e.target.closest('[data-osort]');

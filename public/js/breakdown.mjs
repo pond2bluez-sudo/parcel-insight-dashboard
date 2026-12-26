@@ -2,7 +2,7 @@
 // Return share donut and the COD Top 15 offices table. Uses one data time per category.
 import { groupLabel, timeLabel, thaiDate, fmtInt, fmtMoney, groupSnapshot, mergeOffices } from './core.mjs';
 import { ic, ownerTag } from './icons.mjs';
-import { OFFICE_NAMES, parentOf } from './offices.mjs';
+import { officeName, parentOf } from './offices.mjs';
 import { tc, fsk, notice, warn } from './theme.mjs';
 import { fillHeight } from './chart.mjs';
 
@@ -73,11 +73,11 @@ function codCard(s) {
     <div class="bdboxes n3">${s.groups.map(g => box('cod', g, false)).join('')}</div>`;
 }
 function retCard(s) {
-  if (!s) return emptyCard(ic('ret') + ' หมวด RETURN นำจ่ายไม่สำเร็จ', 'ret', ic('ret'), `ยังไม่มีข้อมูล Return ในวันที่ ${thaiDate(view.date)}`);
+  if (!s) return emptyCard(ic('ret') + ' Return Reminder ชิ้นงานที่ยังนำจ่ายไม่สำเร็จ', 'ret', ic('ret'), `ยังไม่มีข้อมูล Return ในวันที่ ${thaiDate(view.date)}`);
   const crit = s.groups.filter(g => CRITICAL.includes(g.group) && !g.missing && !g.invalid);
   const critQty = crit.reduce((t, g) => t + g.qty, 0);
   const badge = !crit.length ? '' : critQty > 0 ? `<span class="critbadge">${ic('alert')}วิกฤต 8-15 วัน: ${fmtInt(critQty)} ชิ้น</span>` : '<span class="okbadge big">' + ic('check') + 'ไม่มีงานวิกฤต 8-15 วัน</span>';
-  return `<div class="bdhead"><span class="bdtag ret">${ic('ret')} หมวด RETURN นำจ่ายไม่สำเร็จ</span><span class="bdicon ret">${ic('ret')}</span></div>
+  return `<div class="bdhead"><span class="bdtag ret">${ic('ret')} Return Reminder ชิ้นงานที่ยังนำจ่ายไม่สำเร็จ</span><span class="bdicon ret">${ic('ret')}</span></div>
     <div class="bdtotal"><b>${s.totalQty == null ? '—' : fmtInt(s.totalQty)}</b><small>ชิ้น</small>${badge}</div>
     <div class="bdmeta">${timeNote(s)}</div>
     <div class="bdboxes n5">${s.groups.map(g => box('return', g, true)).join('')}</div>`;
@@ -219,7 +219,7 @@ function renderTop() {
   const max = Math.max(1, ...rows.map(r => r.amount || 0));
   const th = (k, text, cls = '') => `<th class="${cls} sortable${top.sort === k ? ' on' : ''}" data-sort="${k}">${text} <span>${top.sort === k ? (top.dir < 0 ? '▼' : '▲') : '↕'}</span></th>`;
   const body = rows.length ? rows.map((r, i) => `<tr><td class="num"><span class="rank r${i + 1}">${i + 1}</span></td><td class="mono">${esc(r.code)}</td>
-      <td class="nmcell"><b>${esc(r.name || OFFICE_NAMES.get(r.code) || '—')}</b>${ownerTag(r.code)}<div class="mini"><i style="width:${((r.amount || 0) / max) * 100}%"></i></div></td>
+      <td class="nmcell"><b>${esc(r.name || officeName(r.code) || '—')}</b>${ownerTag(r.code)}<div class="mini"><i style="width:${((r.amount || 0) / max) * 100}%"></i></div></td>
       <td class="num">${fmtInt(r.qty)}</td><td class="num money">${r.amount == null ? '—' : fmtMoney(r.amount)}</td><td class="num muted">${r.avg == null ? '—' : fmtMoney(r.avg)}</td></tr>`).join('')
     : `<tr><td colspan="6" class="emptycell">${missing ? `ไม่มีข้อมูล COD ค้างส่ง ${esc(label)} ณ เวลานี้` : 'ไม่พบที่ทำการที่ค้นหา'}</td></tr>`;
   $('codTopTable').innerHTML = `<thead><tr><th class="num">อันดับ</th>${th('code', 'รหัส')}${th('name', 'ชื่อที่ทำการ')}${th('qty', 'จำนวน (ชิ้น)', 'num')}${th('amount', 'ยอดเงิน (บาท)', 'num')}${th('avg', 'เฉลี่ย/ชิ้น', 'num')}</tr></thead><tbody>${body}</tbody>`;

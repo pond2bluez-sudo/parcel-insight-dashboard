@@ -979,3 +979,12 @@ html:is([data-fs="xl"], [data-fs="xxl"]) .shcards { grid-template-columns: repea
 .areaerror { margin: 0; padding: 0 18px 12px; } .areatabs { padding: 0 18px 12px; overflow-x: auto; } .areatabs .segmented button { white-space: nowrap; }
 @media (max-width: 720px) { .areaform, .areatabs { padding-inline: 14px; } .areaform .field { flex: 1 1 100%; max-width: none; } .areaform #areaCode { width: 100%; } }
 @media print { .areasw { display: none; } }
+/* main computer; offices that can be changed */
+.autoduty { display: flex; gap: 10px; margin: 0 18px 14px; padding: 12px 14px; border-radius: 12px; background: var(--down-soft); color: var(--ink); font-size: calc(13px * var(--fs)); } .autoduty .ic { flex: none; width: 20px; height: 20px; color: var(--down); } .autoduty b, .autoduty span { display: block; } .autoduty.warn { background: #fff6e5; } .autoduty.warn .ic { color: #a15c00; } [data-theme="dark"] .autoduty.warn { background: #33280f; } [data-theme="dark"] .autoduty.warn .ic { color: #fbbf24; } .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.autotop b { flex: 1 1 auto; min-width: 0; } .autofoot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; } .autofoot p { margin: 0; }
+.areaact { text-align: right; white-space: nowrap; } .areaact .btn + .btn { margin-left: 8px; } .areaold { display: block; color: var(--muted); font-size: calc(12px * var(--fs)); }
+#areaEdit { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; } #areaEdit .grow { flex: 1 1 260px; max-width: 460px; } #areaEdit #editCode { width: 9em; } #editCode[readonly] { opacity: .65; } #areaEdit .sub { flex: 1 1 100%; margin: 0; white-space: normal; } .areabtns { display: flex; gap: 8px; } .areaedit > td { background: var(--indigo-soft); }
+.lpart { display: inline-block; }
+@media (max-width: 720px) { #areaTable { min-width: 0; } #areaTable:not(.other) :is(th, td):nth-child(3), #areaTable :is(th, td):nth-child(4) { display: none; } #areaTable td { white-space: normal; padding-inline: 10px; } #areaTable .areaact { white-space: nowrap; } .areaact .btn + .btn { margin-left: 6px; } #areaEdit .field { flex: 1 1 100%; max-width: none; } #areaEdit #editCode { width: 100%; } }
+/* light mode on a computer set to dark: tick boxes, date fields and scroll bars follow the page, not the computer */
+html:not([data-theme="dark"]) { color-scheme: light; }

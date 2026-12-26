@@ -1,7 +1,7 @@
 // Parcel Insight — shared report logic (browser, Worker and tests).
 // All times are Asia/Bangkok wall-clock values (UTC+7, no daylight saving).
 
-import { AREA, COUNTERS, OFFICE_NAMES, PROVINCE_OFFICES, addedOffices, isAdded, officeCode } from './offices.mjs';
+import { AREA, COUNTERS, OFFICE_NAMES, PROVINCE_OFFICES, addedOffices, givenName, isAdded, isHidden, officeCode, officeName } from './offices.mjs';
 
 // Shopee / TikTok reports arrive as one Excel file per customer code. The file itself does not carry the code.
 export const BRANDS = { shopee: { label: 'Shopee' }, tiktok: { label: 'TikTok' } };
@@ -24,10 +24,14 @@ export function provinceOf(code) {
   const c = String(code ?? '').trim();
   return COUNTERS.get(c)?.province || (/^\d{5}$/.test(c) && PROVINCES.find(p => c.startsWith(p[0]))?.[1]) || (isAdded(c) && AREA) || NO_PROVINCE;
 }
+/** The same sets with the names an admin gave to offices. A set without such an office is passed on as it is; the stored sets are not changed. */
+export function nameOffices(uploads) {
+  return uploads.map(u => ((u.offices || []).some(o => givenName(o.code)) ? { ...u, offices: u.offices.map(o => (givenName(o.code) ? { ...o, name: givenName(o.code) } : o)) } : u));
+}
 /** The same sets with only the offices of the area and their own totals. The stored sets are not changed; an unusable total stays unusable. */
 export function areaUploads(uploads) {
   return uploads.map(u => {
-    const offices = (u.offices || []).filter(o => provinceOf(o.code) === AREA);
+    const offices = (u.offices || []).filter(o => provinceOf(o.code) === AREA && !isHidden(o.code));
     return {
       ...u, offices, officeCount: offices.length,
       totalQty: u.totalQty == null ? null : offices.reduce((s, o) => s + o.qty, 0),
@@ -63,7 +67,7 @@ export function splitDb(uploads) {
 // The internal key stays 'movement' (stored data and the database constraint use it).
 export const CATEGORIES = {
   cod: { label: 'COD Reminder', short: 'COD', groups: ['1', '2-4', '5'], money: true, requireQty: true },
-  return: { label: 'Return Minder', short: 'Return', groups: ['1-4', '5', '6-7', '8-14', '15'], money: false, requireQty: true },
+  return: { label: 'Return Reminder', short: 'Return', groups: ['1-4', '5', '6-7', '8-14', '15'], money: false, requireQty: true },
   movement: { label: 'Shopee / TikTok', short: 'Shopee/TikTok', groups: SHIP_KINDS.flatMap(k => SHIPPERS.map(s => k.prefix + s.code)), money: false, requireQty: false }
 };
 export const CATEGORY_KEYS = Object.keys(CATEGORIES);
@@ -476,17 +480,19 @@ export function mergeOffices(groups) {
  * One day's Shopee / TikTok report. Every customer code uses its own latest set (at or before `at`), so files saved at
  * different minutes still make one report; two sets of the same code are never added together.
  * The top level is the backlog at destination; `returns` holds the parcels to send back, which are not in `total`.
+ * area: for the menus of ปจ.เชียงใหม่, without the offices an admin left out there.
  * Null when the day has no set with a customer code.
  */
-export function shipperReport(uploads, at = '') {
+export function shipperReport(uploads, at = '', area = false) {
   const list = (uploads || []).filter(u => u.category === 'movement' && (!at || u.dataAt <= at));
   const main = shipperPart(list, ''), returns = shipperPart(list, 'R');
   if (!main.dataAt && !returns.dataAt) return null;
   const provinces = [...PROVINCES.map(p => p[1]), NO_PROVINCE].map(name => {
     const own = main.offices.filter(o => o.province === name), sum = k => own.reduce((t, o) => t + o[k], 0);
-    const listed = PROVINCE_OFFICES.get(name) || [], counters = [...COUNTERS.values(), ...addedOffices()].filter(c => c.province === name), busy = new Set(own.map(o => o.code));
+    const shown = o => !area || !isHidden(o.code);
+    const listed = (PROVINCE_OFFICES.get(name) || []).filter(shown), counters = [...COUNTERS.values(), ...addedOffices()].filter(c => c.province === name && shown(c)), busy = new Set(own.map(o => o.code));
     // offices on the official list with nothing outstanding
-    const idle = [...listed, ...counters].filter(o => !busy.has(o.code)).map(o => ({ code: o.code, name: o.name, province: name, shopee: 0, tiktok: 0, total: 0 }));
+    const idle = [...listed, ...counters].filter(o => !busy.has(o.code)).map(o => ({ code: o.code, name: officeName(o.code), province: name, shopee: 0, tiktok: 0, total: 0 }));
     return { name, prefix: PROVINCES.find(p => p[1] === name)?.[0] || '', offices: own, idle, listed: listed.length, counters: counters.length, shopee: sum('shopee'), tiktok: sum('tiktok'), total: sum('total') };
   }).filter(p => p.offices.length || p.listed);
   return { ...main, provinces, returns, repeated: repeatedSets([...sourcesOf(main), ...sourcesOf(returns)]) };
@@ -514,7 +520,7 @@ function shipperPart(list, prefix) {
   for (const key of Object.keys(BRANDS)) {
     const own = sources.filter(s => s.brand === key);
     for (const s of own) if (s.qty != null) for (const o of s.upload.offices || []) {
-      const x = offices.get(o.code) || { code: o.code, name: OFFICE_NAMES.get(o.code) || o.name || '', province: provinceOf(o.code), shopee: 0, tiktok: 0, total: 0 };
+      const x = offices.get(o.code) || { code: o.code, name: officeName(o.code) || o.name || '', province: provinceOf(o.code), shopee: 0, tiktok: 0, total: 0 };
       x[key] += o.qty; x.total += o.qty; if (!x.name) x.name = o.name || '';
       offices.set(o.code, x);
     }
