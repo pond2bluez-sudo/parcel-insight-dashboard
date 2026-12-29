@@ -1,19 +1,18 @@
 // ParcelFlow menu (signed-in admins only): parcels without a photo, per post office. The figures come from /api/photo; the token never comes back from it.
 import { bangkokNow, fmtInt, fmtPct, provinceOf, thaiDate, timeLabel } from './core.mjs';
 import { ic, ownerTag } from './icons.mjs';
-import { AREA, isHidden, officeName, parentOf } from './offices.mjs';
+import { officeName, parentOf } from './offices.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const PAGE = 20, OLD_MS = 60 * 60e3, AT_ONCE = 2;
+const PAGE = 20, OLD_MS = 60 * 60e3, OLD_PAST_MS = 12 * 60 * 60e3, AT_ONCE = 2;
 const stamp = at => Date.parse(at + ':00+07:00');
 
-/** One round as the page counts it. area: only the offices of ปจ.เชียงใหม่. → { at, auto, complete, parcels, nophoto, offices } with offices sorted by parcels without a photo. */
-export function countRound(round, vendors, area = false) {
+/** One round as the page counts it, all offices of the region. → { at, auto, complete, parcels, nophoto, offices } with offices sorted by parcels without a photo. */
+export function countRound(round, vendors) {
   const label = new Map(vendors.map(v => [v.id, v.label])), offices = new Map();
   for (const part of round.parts) for (const [code, name, parcels, nophoto] of part.offices) {
     const province = provinceOf(code);
-    if (area && (province !== AREA || isHidden(code))) continue;
     const o = offices.get(code) || { code, name: officeName(code) || name, province, parcels: 0, nophoto: 0, by: [] };
     o.parcels += parcels; o.nophoto += nophoto;
     if (nophoto) o.by.push(`${label.get(part.vendor) || part.vendor} ${fmtInt(nophoto)}`);
@@ -32,11 +31,11 @@ const usable = t => !!t && !['missing', 'expired', 'refused'].includes(t.state);
 
 /** env: { api, toast, csvDownload, pagerHtml, every, signedOut }. every(): list all offices (print). */
 export function initPhotos({ api, toast, csvDownload, pagerHtml, every, signedOut }) {
-  const view = { date: '', area: false, data: null, error: '', tab: 'no', page: 1, busy: '', run: 0, tried: new Set() };
+  const view = { date: '', data: null, error: '', tab: 'no', page: 1, busy: '', run: 0, tried: new Set() };
   const latest = () => view.data?.rounds.findLast(r => r.complete);
   const rowsOf = () => {
     const round = latest(), q = $('photoSearch').value.trim().toLowerCase();
-    const all = round ? countRound(round, view.data.vendors, view.area).offices : [];
+    const all = round ? countRound(round, view.data.vendors).offices : [];
     return { all, rows: all.filter(o => (view.tab === 'all' || o.nophoto) && (!q || `${o.code} ${o.name} ${o.province}`.toLowerCase().includes(q))) };
   };
 
@@ -55,11 +54,11 @@ export function initPhotos({ api, toast, csvDownload, pagerHtml, every, signedOu
   const chip = d => (d == null ? '—' : `<span class="chg ${d < 0 ? 'down' : d > 0 ? 'up' : 'flat'}"><i>${d < 0 ? '▼' : d > 0 ? '▲' : '●'}</i>${d > 0 ? '+' : ''}${fmtInt(d)}</span>`);
 
   function draw() {
-    const { data } = view, own = view.area ? ' ' + AREA : ' ปข.5', round = latest(), now = round && countRound(round, data.vendors, view.area);
+    const { data } = view, round = latest(), now = round && countRound(round, data.vendors);
     const bad = problems();
     $('photoAlert').innerHTML = bad.length ? `${ic('alert')}<div>${bad.map(esc).join('<br>')}</div>` : '';
     $('photoAlert').classList.toggle('hidden', !bad.length);
-    $('photoSub').textContent = view.busy || (!data ? (view.error ? 'ไม่มีข้อมูลแสดง' : 'กำลังโหลดข้อมูล…') : round ? `ข้อมูลเวลา ${timeLabel(round.at, view.date)} น.${own} · ยอดครบตาม ePOD ทุกผู้ขาย` : usable(data.token) ? 'ยังไม่มีข้อมูลของวันที่เลือก กด "ดึงข้อมูลตอนนี้"' : 'ยังไม่มีข้อมูล');
+    $('photoSub').textContent = view.busy || (!data ? (view.error ? 'ไม่มีข้อมูลแสดง' : 'กำลังโหลดข้อมูล…') : round ? `ข้อมูลเวลา ${timeLabel(round.at, view.date)} น. ปข.5 · ยอดครบตาม ePOD ทุกผู้ขาย` : usable(data.token) ? 'ยังไม่มีข้อมูลของวันที่เลือก กด "ดึงข้อมูลตอนนี้"' : 'ยังไม่มีข้อมูล');
     $('photoRun').disabled = !!view.busy || !usable(data?.token);
     const hit = now ? now.offices.filter(o => o.nophoto) : [];
     $('photoTiles').innerHTML = !now ? '' :
@@ -85,7 +84,7 @@ export function initPhotos({ api, toast, csvDownload, pagerHtml, every, signedOu
     const { data } = view;
     let before = null;
     const rows = (data?.rounds || []).map(r => {
-      const c = countRound(r, data.vendors, view.area), diff = r.complete && before != null ? c.nophoto - before : null;
+      const c = countRound(r, data.vendors), diff = r.complete && before != null ? c.nophoto - before : null;
       if (r.complete) before = c.nophoto;
       return `<tr><td class="strong">${esc(timeLabel(r.at, view.date))} น.</td><td class="num qty">${r.complete ? fmtInt(c.nophoto) : '—'}</td><td class="num">${chip(diff)}</td><td class="num">${r.complete ? fmtInt(c.offices.filter(o => o.nophoto).length) : '—'}</td><td>${r.auto ? 'อัตโนมัติ' : 'กดดึงเอง'}</td><td>${r.complete ? '<span class="pill down">ครบ</span>' : `<span class="pill warn">ได้ ${r.parts.length} จาก ${data.vendors.length} ผู้ขาย</span>`}</td></tr>`;
     });
@@ -127,7 +126,7 @@ export function initPhotos({ api, toast, csvDownload, pagerHtml, every, signedOu
     }));
     view.busy = '';
     if (!view.date) return; // signed out meanwhile
-    await load();
+    await (view.date === date ? load() : page.open(view.date)); // another day was chosen meanwhile: read that one too if needed
     if (failed.length) { view.error = (view.date === date ? '' : `วันที่ ${thaiDate(date, true)} · `) + 'ดึงไม่ครบ ' + failed.join(' · '); draw(); } else toast('ดึงข้อมูลจาก ParcelFlow ครบแล้ว');
   }
 
@@ -135,7 +134,7 @@ export function initPhotos({ api, toast, csvDownload, pagerHtml, every, signedOu
   $('photoSearch').oninput = () => { view.page = 1; drawOffices(); };
   $('photoTabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { view.tab = b.dataset.tab; view.page = 1; drawOffices(); } };
   $('photoPager').onclick = e => { const b = e.target.closest('[data-page]'); if (b && !b.disabled) { view.page = Number(b.dataset.page); drawOffices(); } };
-  $('photoCsv').onclick = () => csvDownload(`${view.area ? 'chiangmai-' : ''}parcelflow-nophoto-${view.date}.csv`, [
+  $('photoCsv').onclick = () => csvDownload(`parcelflow-nophoto-${view.date}.csv`, [
     ['รหัสที่ทำการ', 'ชื่อที่ทำการ', 'สังกัด', 'ไม่ได้ถ่ายภาพ (ชิ้น)', 'ชิ้นงานทั้งหมด', 'เปอร์เซ็นต์', 'ผู้ขายที่พบ', 'ควบคุมโดย'],
     ...rowsOf().rows.map(o => [o.code, o.name, o.province, o.nophoto, o.parcels, (o.nophoto / o.parcels * 100).toFixed(2), o.by.join(', '), parentOf(o.code)])
   ]);
@@ -158,15 +157,15 @@ export function initPhotos({ api, toast, csvDownload, pagerHtml, every, signedOu
   };
   $('photoTokenDrop').onclick = () => { if (confirm('ลบ token ของ ParcelFlow ออกจาก Dashboard?\nเมนูนี้จะไม่ดึงข้อมูลใหม่จนกว่าจะวาง token อีกครั้ง ข้อมูลที่ดึงไว้แล้วและบอท Telegram ไม่เปลี่ยน')) saveToken({ remove: true }, 'ลบ token แล้ว'); };
 
-  return {
+  const page = {
     draw,
-    /** Called when the menu, the day or the area changes, and by the reload button. */
-    async open(date, area) {
+    /** Called when the menu or the day changes, and by the reload button. */
+    async open(date) {
       if (date !== view.date) { Object.assign(view, { data: null, error: '' }); }
-      Object.assign(view, { date, area, page: 1 });
+      Object.assign(view, { date, page: 1 });
       draw(); await load();
-      const round = latest(), old = !round || date === bangkokNow().date && Date.now() - stamp(round.at) > OLD_MS;
-      if (view.date === date && old && !view.tried.has(date) && usable(view.data?.token)) { view.tried.add(date); fetchNow(); } // once per day and visit
+      const round = latest(), old = !round || Date.now() - stamp(round.at) > (date === bangkokNow().date ? OLD_MS : OLD_PAST_MS); // ePOD still turns Waiting into NoPhoto days later
+      if (view.date === date && old && !view.busy && !view.tried.has(date) && usable(view.data?.token)) { view.tried.add(date); fetchNow(); } // once per day and visit
     },
     /** Signed out: nothing of this menu stays on the page. */
     clear() {
@@ -175,4 +174,5 @@ export function initPhotos({ api, toast, csvDownload, pagerHtml, every, signedOu
       $('photoToken').value = $('photoTokenSay').textContent = $('photoSub').textContent = '';
     }
   };
+  return page;
 }

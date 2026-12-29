@@ -93,9 +93,9 @@ test('rounds: totals must fit, old and future days, wrong input, refused token',
   for (const v of VENDORS) assert.equal((await read(v.id, today, at)).status, 200);
   const { rounds, vendors } = (await call('photo?date=' + today)).data;
   assert.equal(rounds.length, 1); assert.equal(rounds[0].complete, true);
-  const all = countRound(rounds[0], vendors), area = countRound(rounds[0], vendors, true);
+  const all = countRound(rounds[0], vendors);
   assert.deepEqual([all.parcels, all.nophoto, all.offices.length], [3, 2, 2]);
-  assert.deepEqual([area.parcels, area.nophoto, [...area.offices[0].by].sort().join()], [2, 2, 'Lazada 1,Shopee 1']);
+  assert.deepEqual([all.offices[0].code, [...all.offices[0].by].sort().join()], ['50000', 'Lazada 1,Shopee 1']);
   reports['89759'].total = 9;
   assert.match((await read('89759')).data.error, /ไม่ตรงกับยอด/);
   for (const r of [await read('77', addDays(today, 1)), await read('77', addDays(today, -91)), await read('1'), await read('77', today, '2026-01-01T00:00'), await call('photo?date=x')]) assert.equal(r.status, 400);

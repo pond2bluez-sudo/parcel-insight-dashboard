@@ -64,10 +64,10 @@ function tick() {
 
 /* ---------- navigation ---------- */
 const menuKey = () => (state.area ? 'cm:' : '') + state.category;
-const menuTitle = () => (inPhotos() ? 'ParcelFlow' + (state.area ? ' · ' + AREA : '') : MENUS[menuKey()]);
+const menuTitle = () => (inPhotos() ? 'ParcelFlow' : MENUS[menuKey()]);
 const inSettings = () => state.category === 'offices';
-const inPhotos = () => state.category === 'photo'; // ParcelFlow, for signed-in admins; its figures are not in state.uploads
-const openPhotos = () => photoPage.open(state.date, !!state.area);
+const inPhotos = () => state.category === 'photo'; // ParcelFlow, for signed-in admins and the whole region only; its figures are not in state.uploads
+const openPhotos = () => photoPage.open(state.date);
 /** key: a menu of the region ('cod') or of ปจ.เชียงใหม่ ('cm:cod'); 'cm:offices' is the settings page of the latter. */
 function setCategory(key) {
   state.area = key.startsWith('cm:') ? 'cm' : ''; state.category = key.replace('cm:', ''); state.group = ''; state.viewAt = ''; state.customBase = ''; state.hidden.clear(); state.setPage = state.officePage = 1;
@@ -160,7 +160,7 @@ function render() {
   const today = bangkokNow().date, own = state.area ? ' ' + AREA : '';
   if (inPhotos()) {
     $('thaiDate').textContent = thaiDate(state.date); $('todayBadge').classList.toggle('hidden', state.date !== today); $('viewDate').value = state.date;
-    $('eyebrow').textContent = menuTitle(); $('title').textContent = 'ที่ทำการที่ไม่ได้ถ่ายภาพ' + own;
+    $('eyebrow').textContent = menuTitle(); $('title').textContent = 'ที่ทำการที่ไม่ได้ถ่ายภาพ ปข.5';
     photoPage.draw();
     return;
   }
@@ -662,7 +662,7 @@ async function checkSession() {
   try { state.admin = !!(await api('session')).admin; } catch { state.admin = false; }
   notice.on = state.admin;
   $('adminBtn').textContent = state.admin ? 'ออกจากระบบ' : 'เข้าสู่ระบบผู้ดูแล';
-  if (!state.admin) { photoPage.clear(); if (inSettings()) setCategory('cm:all'); if (inPhotos()) setCategory(state.area ? 'cm:all' : 'all'); }
+  if (!state.admin) { photoPage.clear(); if (inSettings()) setCategory('cm:all'); if (inPhotos()) setCategory('all'); }
   renderFrame();
   if (!state.admin) { $('autoBody').innerHTML = roundsHtml = autoMain = ''; autoRounds = []; autoKeys = []; roundPage = 1; }
   $('footNote').classList.toggle('hidden', !state.admin);
@@ -998,8 +998,8 @@ function init() {
   initBreakdown(csvDownload);
   initShippers({ csvDownload, addFiles });
   document.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => setCategory(b.dataset.cat)));
-  document.querySelectorAll('[data-mcat]').forEach(b => b.addEventListener('click', () => setCategory((state.area ? 'cm:' : '') + b.dataset.mcat)));
-  document.querySelectorAll('#areaSwitch [data-area]').forEach(b => b.addEventListener('click', () => setCategory((b.dataset.area ? 'cm:' : '') + (inSettings() ? 'all' : state.category))));
+  document.querySelectorAll('[data-mcat]').forEach(b => b.addEventListener('click', () => setCategory((state.area && b.dataset.mcat !== 'photo' ? 'cm:' : '') + b.dataset.mcat)));
+  document.querySelectorAll('#areaSwitch [data-area]').forEach(b => b.addEventListener('click', () => setCategory((b.dataset.area ? 'cm:' : '') + (inSettings() || (inPhotos() && b.dataset.area) ? 'all' : state.category))));
   areaPage = initArea({ api, toast, onChange: recount });
   photoPage = initPhotos({ api, toast, csvDownload, pagerHtml, every: everyOffice, signedOut: checkSession });
   $('viewDate').addEventListener('change', e => setDate(e.target.value));
