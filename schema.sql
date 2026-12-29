@@ -100,7 +100,7 @@ CREATE TABLE IF NOT EXISTS upload_keys (
   used_at TEXT
 );
 
--- ParcelFlow menu: counts per post office for each vendor of a round. No barcodes, names or phone numbers. Kept 90 days.
+-- ParcelFlow menu: counts per post office for each vendor of a round. Kept 90 days.
 CREATE TABLE IF NOT EXISTS photo_rounds (
   report_date TEXT NOT NULL,                     -- YYYY-MM-DD, Bangkok
   round_at TEXT NOT NULL,                        -- YYYY-MM-DDTHH:MM, Bangkok
@@ -111,5 +111,14 @@ CREATE TABLE IF NOT EXISTS photo_rounds (
   auto INTEGER NOT NULL DEFAULT 0,               -- 1 = timed round
   offices_json TEXT NOT NULL,                    -- [[code, name, parcels, without photo]]
   read_at TEXT NOT NULL,                         -- UTC ISO-8601
+  PRIMARY KEY (report_date, round_at, vendor)
+);
+
+-- The parcels without a photo of the newest complete round of a day: barcode, officer, phone number. Encrypted. Kept 90 days.
+CREATE TABLE IF NOT EXISTS photo_items (
+  report_date TEXT NOT NULL,
+  round_at TEXT NOT NULL,
+  vendor TEXT NOT NULL,
+  items TEXT NOT NULL,                           -- AES-GCM of [[code, barcode, officer, phone]]; '' = none
   PRIMARY KEY (report_date, round_at, vendor)
 );

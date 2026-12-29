@@ -3,12 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../worker.js';
 import { createD1 } from '../dev/d1-shim.mjs';
-import { countPhotos, expiryOf, normalizeToken, VENDORS } from '../photo.mjs';
-import { countRound } from '../public/js/photos.mjs';
+import { countPhotos, expiryOf, normalizeToken, phoneNumbers, VENDORS } from '../photo.mjs';
+import { countRound, listItems } from '../public/js/photos.mjs';
 import { addDays, bangkokNow } from '../public/js/core.mjs';
 
 const HEAD = 'รหัสคำสั่งซื้อ,บาร์โค้ด,สถานะ,รหัสไปรษณีย์,ชื่อไปรษณีย์,เขต,วันที่จัดส่ง,รหัสผู้ขาย,รหัสเนื้อหา,ชื่อผู้ใช้,ชื่อเจ้าหน้าที่,เบอร์โทรศัพท์,ภาพถ่าย';
-const row = (code, name, pic, officer = 'สมมติ ทดสอบ') => `1,TESTCODE1,S,${code},${name},5,2026-12-29,1,2,u,${officer},0000000000,${pic}`;
+const row = (code, name, pic, officer = 'สมมติ ทดสอบ') => `1,TESTCODE1,S,${code},${name},5,2026-12-29,1,2,u,${officer},0810000000,${pic}`;
 const bytes = (rows, nl = '\n') => new TextEncoder().encode('\ufeff' + [HEAD, ...rows].join(nl) + nl);
 const token = (days, mark = 'a') => mark.repeat(12) + '.' + Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000 + days * 86400) })).toString('base64url') + '.' + 's'.repeat(20);
 const today = bangkokNow().date, nowAt = () => { const n = bangkokNow(); return `${n.date}T${n.time}`; };
@@ -43,6 +43,7 @@ test('counts per office: quotes, commas and line breaks inside names, CRLF, lost
     const r = countPhotos(bytes(rows, nl));
     assert.equal(r.rows, 6); assert.equal(r.unknown, 2);
     assert.deepEqual(r.offices, [['50000', 'เชียงใหม่', 2, 1], ['50110', 'ฝาง', 3, 1], ['00174', 'x', 1, 0]]);
+    assert.deepEqual(r.items, [['50000', 'TESTCODE1', 'ก, "ข"\nค', '081-000-0000'], ['50110', 'TESTCODE1', 'สมมติ ทดสอบ', '081-000-0000']]);
   }
   assert.equal(countPhotos(bytes([])).rows, 0);
   assert.throws(() => countPhotos(new TextEncoder().encode('a,b\n1,2\n')), /รูปแบบรายงาน/);
@@ -76,8 +77,7 @@ test('a token is tried first, stored encrypted, never given back; a bad one leav
   status = 200; asked = []; reports['77'] = [row('50000', 'เชียงใหม่', 'NoPhoto')];
   assert.equal((await call('photo/fetch', { date: today, vendor: '77', roundAt: nowAt() })).status, 200);
   assert.ok(asked.length === 3 && asked.every(a => a.auth === 'Bearer ' + good));
-  const seen = JSON.stringify((await call('photo?date=' + today)).data);
-  assert.ok(!seen.includes(good) && !/TESTCODE1|สมมติ|0000000000/.test(seen + JSON.stringify(env.DB.raw.prepare('SELECT * FROM photo_rounds').all())));
+  assert.ok(!JSON.stringify((await call('photo?date=' + today)).data).includes(good));
   assert.equal((await call('photo/token', { remove: true })).data.token.state, 'missing');
 });
 
@@ -104,6 +104,39 @@ test('rounds: totals must fit, old and future days, wrong input, refused token',
   assert.equal((await call('photo?date=' + today)).data.token.state, 'ok');
   status = 401; assert.equal((await read('77')).status, 409);
   assert.equal((await call('photo?date=' + today)).data.token.state, 'refused');
+});
+
+test('parcels without a photo: encrypted, admins only, only of the newest complete round', async () => {
+  standIn();
+  const { env, call } = await site(), read = (vendor, roundAt) => call('photo/fetch', { date: today, vendor, roundAt });
+  const minute = back => { const n = bangkokNow(new Date(Date.now() - back * 60e3)); return `${n.date}T${n.time}`; }, first = minute(3), second = minute(1);
+  await call('photo/token', { token: token(20) });
+  reports['89759'] = [row('50000', 'เชียงใหม่', 'NoPhoto'), row('51000', 'ลำพูน', 'NoPhoto'), row('51000', 'ลำพูน', 'NoPhoto', 'กก'), row('51000', 'ลำพูน', 'Completed', 'ถ่ายแล้ว')];
+  for (const v of VENDORS) await read(v.id, first);
+  const all = async () => (await call('photo?date=' + today)).data, stored = () => env.DB.raw.prepare('SELECT * FROM photo_items').all();
+  let d = await all();
+  assert.deepEqual(listItems(d.rounds[0], d.vendors).map(i => [i.code, i.barcode, i.officer, i.phones.join(), i.vendor]), [['51000', 'TESTCODE1', 'กก', '081-000-0000', 'Shopee'], ['51000', 'TESTCODE1', 'สมมติ ทดสอบ', '081-000-0000', 'Shopee'], ['50000', 'TESTCODE1', 'สมมติ ทดสอบ', '081-000-0000', 'Shopee']]);
+  assert.ok(!JSON.stringify(d).includes('ถ่ายแล้ว'));
+  assert.ok(stored().length === 6 && !/TESTCODE1|สมมติ|081-?000/.test(JSON.stringify(stored())));
+  for (const v of VENDORS.slice(0, 5)) await read(v.id, second);
+  d = await all();
+  assert.equal(listItems(d.rounds[0], d.vendors).length, 3); // the newer round is not complete yet
+  await read(VENDORS[5].id, second);
+  d = await all();
+  assert.equal(listItems(d.rounds[1], d.vendors).length, 3);
+  assert.equal(d.rounds[0].parts.some(p => p.items), false);
+  assert.ok(stored().every(r => r.round_at === second));
+  env.DB.raw.exec('DELETE FROM photo_items'); // a round from before parcels were kept
+  d = await all();
+  assert.equal(listItems(d.rounds[1], d.vendors), null);
+});
+
+test('phone numbers: several, twice, a lost zero, and never a citizen number', () => {
+  const is = (raw, ...want) => assert.deepEqual(phoneNumbers(raw), want, String(raw));
+  is('0812345678', '081-234-5678'); is('812345678', '081-234-5678'); is('66812345678', '081-234-5678'); is('053-123456', '053-123-456');
+  is('0812345678, 081-234-5678', '081-234-5678'); is('0812345678 / 0912345678, 0612345678', '081-234-5678', '091-234-5678', '061-234-5678');
+  is('0812345678, 0912345678 0612345678', '081-234-5678', '091-234-5678', '061-234-5678'); is('0812345678, -', '081-234-5678'); is('081 234 5678', '081-234-5678');
+  is('1234567890123 เลขที่บัตรประชาชน:, 0812345678', '081-234-5678'); is('1234567890123'); is('unknown'); is('name.su'); is(''); is(null);
 });
 
 test('timed round: five short runs, the last one reads what is missing; nothing without a token', async () => {

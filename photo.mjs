@@ -1,10 +1,11 @@
 // ParcelFlow menu (signed-in admins only): reads ePOD with the dashboard's own token and stores counts per post office.
-// Barcodes, names of officers and phone numbers pass through while a report is counted; they are never stored or sent on.
+// Barcode, officer and phone number are kept only for parcels without a photo: encrypted, for the newest complete round of a day.
 import { addDays, bangkokNow, isDate, isDateTime } from './public/js/core.mjs';
 import { officeCode } from './public/js/offices.mjs';
 
 export const PHOTO_SCHEMA = [
-  `CREATE TABLE IF NOT EXISTS photo_rounds (report_date TEXT NOT NULL, round_at TEXT NOT NULL, vendor TEXT NOT NULL, rows INTEGER NOT NULL, total INTEGER NOT NULL, unknown INTEGER NOT NULL DEFAULT 0, auto INTEGER NOT NULL DEFAULT 0, offices_json TEXT NOT NULL, read_at TEXT NOT NULL, PRIMARY KEY(report_date, round_at, vendor))`
+  `CREATE TABLE IF NOT EXISTS photo_rounds (report_date TEXT NOT NULL, round_at TEXT NOT NULL, vendor TEXT NOT NULL, rows INTEGER NOT NULL, total INTEGER NOT NULL, unknown INTEGER NOT NULL DEFAULT 0, auto INTEGER NOT NULL DEFAULT 0, offices_json TEXT NOT NULL, read_at TEXT NOT NULL, PRIMARY KEY(report_date, round_at, vendor))`,
+  `CREATE TABLE IF NOT EXISTS photo_items (report_date TEXT NOT NULL, round_at TEXT NOT NULL, vendor TEXT NOT NULL, items TEXT NOT NULL, PRIMARY KEY(report_date, round_at, vendor))`
 ];
 export const VENDORS = [['89759', 'Shopee'], ['204618', 'Shopee (4PL)'], ['77', 'Lazada'], ['191226', 'TikTok 191226'], ['191227', 'TikTok 191227'], ['191228', 'TikTok 191228']].map(([id, label]) => ({ id, label }));
 const KEEP_DAYS = 90, WARN_MS = 3 * 86400e3, ASK_MS = 45e3;
@@ -12,7 +13,7 @@ const KEEP_DAYS = 90, WARN_MS = 3 * 86400e3, ASK_MS = 45e3;
 /** A message that is safe to show. */
 class PhotoError extends Error { constructor(text, status = 400) { super(text); this.status = status; } }
 
-/* ---------- the token: encrypted in the database, never sent to a browser ---------- */
+/* ---------- encryption, and the token: it is never sent to a browser ---------- */
 const b64 = bytes => { let s = ''; for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b); return btoa(s); };
 const unb64 = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
 async function cryptoKey(env) {
@@ -20,20 +21,26 @@ async function cryptoKey(env) {
   const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.SESSION_SECRET), 'HKDF', false, ['deriveKey']);
   return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: new TextEncoder().encode('parcelflow-token') }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
+/** Text → encrypted text for the database, and back. open() gives null when SESSION_SECRET was changed. */
+async function seal(env, text) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  return b64(iv) + '.' + b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cryptoKey(env), new TextEncoder().encode(text)));
+}
+async function open(env, sealed) {
+  try {
+    const [iv, data] = sealed.split('.').map(unb64);
+    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await cryptoKey(env), data));
+  } catch { return null; }
+}
 const readSetting = async (env, key) => (await env.DB.prepare('SELECT value FROM app_settings WHERE key = ?').bind(key).first())?.value || '';
 const writeSetting = (env, key, value) => env.DB.prepare('INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').bind(key, value, new Date().toISOString()).run();
 const dropSetting = (env, key) => env.DB.prepare('DELETE FROM app_settings WHERE key = ?').bind(key).run();
 async function readToken(env) {
   const stored = await readSetting(env, 'photo_token');
-  if (!stored) return '';
-  try {
-    const [iv, data] = stored.split('.').map(unb64);
-    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await cryptoKey(env), data));
-  } catch { return ''; } // SESSION_SECRET was changed: the token must be pasted again
+  return stored ? await open(env, stored) || '' : ''; // unreadable: the token must be pasted again
 }
 async function writeToken(env, token) {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  await writeSetting(env, 'photo_token', b64(iv) + '.' + b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cryptoKey(env), new TextEncoder().encode(token))));
+  await writeSetting(env, 'photo_token', await seal(env, token));
   await dropSetting(env, 'photo_refused');
 }
 /** Accepts a bare token, "Bearer …" or a copied Authorization header. */
@@ -74,11 +81,26 @@ async function readTotal(env, token, date, vendor) {
   return total;
 }
 const COLUMNS = 'รหัสคำสั่งซื้อ,บาร์โค้ด,สถานะ,รหัสไปรษณีย์,ชื่อไปรษณีย์,เขต,วันที่จัดส่ง,รหัสผู้ขาย,รหัสเนื้อหา,ชื่อผู้ใช้,ชื่อเจ้าหน้าที่,เบอร์โทรศัพท์,ภาพถ่าย';
-const WIDTH = COLUMNS.split(',').length, CODE = 3, NAME = 4, PICTURE = WIDTH - 1;
+const WIDTH = COLUMNS.split(',').length, BARCODE = 1, CODE = 3, NAME = 4, OFFICER = 10, PHONE = 11, PICTURE = WIDTH - 1;
+/**
+ * The phone numbers of a field, in groups and each once. The field is free text in ParcelFlow: several numbers, "unknown",
+ * sometimes a citizen number. Only what is a Thai phone number is kept.
+ */
+export function phoneNumbers(raw) {
+  const found = new Set();
+  for (const part of String(raw ?? '').split(/[,/;]|\s+(?=0\d)/)) {
+    if (!/^[\d\s+()-]+$/.test(part)) continue;
+    let d = part.replace(/\D/g, '');
+    if (/^66\d{8,9}$/.test(d)) d = '0' + d.slice(2); else if (/^[689]\d{8}$/.test(d)) d = '0' + d; // country code, or the first zero lost
+    if (/^0[2-9]\d{7,8}$/.test(d)) found.add(`${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}`);
+  }
+  return [...found];
+}
 /**
  * Counts an exported report. A report has about 1 MB and a Worker has little computing time,
  * so a line without quotes is only searched for the three fields that count; the others are taken apart.
- * → { rows, unknown, offices: [[code, name, parcels, without photo]] }. unknown: photo states this program does not know.
+ * → { rows, unknown, offices: [[code, name, parcels, without photo]], items: [[code, barcode, officer, phone]] }.
+ * unknown: photo states this program does not know. items: the parcels without a photo.
  */
 export function countPhotos(bytes) {
   const text = new TextDecoder().decode(bytes), size = text.length; // decode() drops the byte order mark
@@ -87,8 +109,9 @@ export function countPhotos(bytes) {
   const lineEnd = from => { const i = text.indexOf('\n', from); return i < 0 ? size : i; };
   let end = lineEnd(0);
   if (text.slice(0, end).replaceAll('"', '').trim() !== COLUMNS) throw new PhotoError('รูปแบบรายงานของ ParcelFlow เปลี่ยนไป จึงยังไม่บันทึก', 502);
-  const byKey = new Map(), byCode = new Map();
+  const byKey = new Map(), byCode = new Map(), items = [];
   let rows = 0, unknown = 0, quote = 0;
+  /** Counts one parcel. → the code of its office when it has no photo */
   const add = (key, name, picture) => {
     let office = byKey.get(key);
     if (!office) {
@@ -97,10 +120,13 @@ export function countPhotos(bytes) {
       byKey.set(key, office); byCode.set(code, office);
     }
     rows++; office[2]++;
-    if (picture === 'Completed') return;
+    if (picture === 'Completed') return '';
     picture = plain(picture).toLowerCase();
-    if (picture === 'nophoto') office[3]++; else if (picture !== 'completed' && picture !== 'waiting') unknown++;
+    if (picture === 'nophoto') { office[3]++; return office[0]; }
+    if (picture !== 'completed' && picture !== 'waiting') unknown++;
+    return '';
   };
+  const keep = (code, fields) => { if (code) items.push([code, plain(fields[BARCODE]), plain(fields[OFFICER]), phoneNumbers(plain(fields[PHONE])).join(', ')]); };
   for (let at = end + 1; at < size; at = end + 1) {
     end = lineEnd(at);
     if (quote >= 0 && quote < at) quote = text.indexOf('"', at);
@@ -110,7 +136,7 @@ export function countPhotos(bytes) {
       for (let k = 1; k < parts.length; k += 2) parts[k] = parts[k].replaceAll(',', '\u0001');
       const fields = parts.join('"').split(',').map(f => f.replaceAll('\u0001', ','));
       if (fields.length !== WIDTH) throw broken();
-      add(fields[CODE], fields[NAME], fields[PICTURE]);
+      keep(add(fields[CODE], fields[NAME], fields[PICTURE]), fields);
       continue;
     }
     const stop = text[end - 1] === '\r' ? end - 1 : end;
@@ -119,9 +145,10 @@ export function countPhotos(bytes) {
     for (let k = 0; k < CODE; k++) { from = text.indexOf(',', from) + 1; if (!from || from > stop) throw broken(); }
     const codeEnd = text.indexOf(',', from), nameEnd = text.indexOf(',', codeEnd + 1), last = text.lastIndexOf(',', stop - 1);
     if (codeEnd < 0 || nameEnd < 0 || last <= nameEnd) throw broken();
-    add(text.slice(from, codeEnd), text.slice(codeEnd + 1, nameEnd), text.slice(last + 1, stop));
+    const code = add(text.slice(from, codeEnd), text.slice(codeEnd + 1, nameEnd), text.slice(last + 1, stop));
+    if (code) { const fields = text.slice(at, stop).split(','); if (fields.length !== WIDTH) throw broken(); keep(code, fields); }
   }
-  return { rows, unknown, offices: [...byCode.values()] };
+  return { rows, unknown, offices: [...byCode.values()], items };
 }
 /** One vendor of one day, stored only when the number of rows fits the totals read just before and after. */
 async function readVendor(env, { date, vendor, roundAt, auto = false }) {
@@ -134,8 +161,12 @@ async function readVendor(env, { date, vendor, roundAt, auto = false }) {
       const r = await ask(env, token, { from: date, to: date, vendorId: vendor, isExport: 'true' });
       const found = countPhotos(new Uint8Array(await r.arrayBuffer())), after = await readTotal(env, token, date, vendor);
       if (found.rows >= Math.min(before, after) && found.rows <= Math.max(before, after)) {
-        await env.DB.prepare('INSERT OR REPLACE INTO photo_rounds (report_date, round_at, vendor, rows, total, unknown, auto, offices_json, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-          .bind(date, roundAt, vendor, found.rows, after, found.unknown, auto ? 1 : 0, JSON.stringify(found.offices), new Date().toISOString()).run();
+        const items = found.items.length ? await seal(env, JSON.stringify(found.items)) : '';
+        await env.DB.batch([env.DB.prepare('INSERT OR REPLACE INTO photo_rounds (report_date, round_at, vendor, rows, total, unknown, auto, offices_json, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(date, roundAt, vendor, found.rows, after, found.unknown, auto ? 1 : 0, JSON.stringify(found.offices), new Date().toISOString()),
+        env.DB.prepare('INSERT OR REPLACE INTO photo_items (report_date, round_at, vendor, items) VALUES (?, ?, ?, ?)').bind(date, roundAt, vendor, items),
+        // a complete round replaces the parcels of the rounds before it
+        env.DB.prepare('DELETE FROM photo_items WHERE report_date = ?1 AND round_at < ?2 AND (SELECT COUNT(*) FROM photo_rounds WHERE report_date = ?1 AND round_at = ?2) = ?3').bind(date, roundAt, VENDORS.length)]);
         return { rows: found.rows, total: after };
       }
       before = after;
@@ -148,7 +179,8 @@ async function readVendor(env, { date, vendor, roundAt, auto = false }) {
 }
 
 /* ---------- API ---------- */
-/** The day's rounds, oldest first. All offices for the newest complete round; the others carry only offices without photos. */
+/** The day's rounds, oldest first. All offices for the newest complete round; the others carry only offices without photos.
+ *  items of a part: its parcels without a photo; null = that round was read before they were kept. */
 async function readPhotos(env, date) {
   const rows = (await env.DB.prepare('SELECT * FROM photo_rounds WHERE report_date = ? ORDER BY round_at, vendor').bind(date).all()).results;
   const rounds = new Map();
@@ -159,6 +191,10 @@ async function readPhotos(env, date) {
   const list = [...rounds.values()].map(r => ({ ...r, complete: VENDORS.every(v => r.parts.some(p => p.vendor === v.id)) }));
   const newest = list.findLast(r => r.complete);
   for (const r of list) if (r !== newest) for (const p of r.parts) p.offices = p.offices.filter(o => o[3]);
+  if (newest) {
+    const kept = new Map((await env.DB.prepare('SELECT vendor, items FROM photo_items WHERE report_date = ? AND round_at = ?').bind(date, newest.at).all()).results.map(r => [r.vendor, r.items]));
+    for (const p of newest.parts) p.items = !kept.has(p.vendor) ? null : kept.get(p.vendor) ? JSON.parse(await open(env, kept.get(p.vendor)) || 'null') : [];
+  }
   let auto = null;
   try { auto = JSON.parse(await readSetting(env, 'photo_auto')); } catch { /* no timed round yet */ }
   return { date, vendors: VENDORS, token: await tokenStatus(env), auto, rounds: list };
@@ -212,5 +248,5 @@ export async function photoTick(env, time) {
   }
   if (step < STEPS.length) return;
   await writeSetting(env, 'photo_auto', JSON.stringify({ at: roundAt, ok: (await have()).size === VENDORS.length, error }));
-  await env.DB.prepare('DELETE FROM photo_rounds WHERE report_date < ?').bind(addDays(now.date, -KEEP_DAYS)).run();
+  await env.DB.batch(['photo_rounds', 'photo_items'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE report_date < ?`).bind(addDays(now.date, -KEEP_DAYS))));
 }

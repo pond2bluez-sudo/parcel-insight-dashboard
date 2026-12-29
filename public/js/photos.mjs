@@ -23,6 +23,16 @@ export function countRound(round, vendors) {
   return { at: round.at, auto: round.auto, complete: round.complete, parcels: sum('parcels'), nophoto: sum('nophoto'), unknown: round.parts.reduce((s, p) => s + p.unknown, 0), offices: list };
 }
 
+/** The parcels without a photo, offices with most first. null when the round was read before parcels were kept. */
+export function listItems(round, vendors) {
+  if (round.parts.some(p => !p.items && p.offices.some(o => o[3]))) return null;
+  const label = new Map(vendors.map(v => [v.id, v.label])), offices = new Map(countRound(round, vendors).offices.map((o, i) => [o.code, { ...o, rank: i }]));
+  return round.parts.flatMap(p => (p.items || []).map(([code, barcode, officer, phone]) => {
+    const o = offices.get(code);
+    return { code, name: o.name, province: o.province, rank: o.rank, barcode, officer, phones: phone ? phone.split(', ') : [], vendor: label.get(p.vendor) || p.vendor };
+  })).sort((a, b) => a.rank - b.rank || a.officer.localeCompare(b.officer, 'th') || a.barcode.localeCompare(b.barcode));
+}
+
 const TOKEN = {
   ok: ['down', 'ใช้ได้'], soon: ['warn', 'ใกล้หมดอายุ'], unknown: ['none', 'อ่านวันหมดอายุไม่ได้'],
   expired: ['up', 'หมดอายุแล้ว'], refused: ['up', 'ParcelFlow ไม่ยอมรับ'], missing: ['none', 'ยังไม่มี token']
@@ -31,13 +41,17 @@ const usable = t => !!t && !['missing', 'expired', 'refused'].includes(t.state);
 
 /** env: { api, toast, csvDownload, pagerHtml, every, signedOut }. every(): list all offices (print). */
 export function initPhotos({ api, toast, csvDownload, pagerHtml, every, signedOut }) {
-  const view = { date: '', data: null, error: '', tab: 'no', page: 1, busy: '', run: 0, tried: new Set() };
+  const view = { date: '', data: null, error: '', tab: 'items', page: 1, busy: '', run: 0, tried: new Set() };
   const latest = () => view.data?.rounds.findLast(r => r.complete);
   const rowsOf = () => {
-    const round = latest(), q = $('photoSearch').value.trim().toLowerCase();
-    const all = round ? countRound(round, view.data.vendors).offices : [];
-    return { all, rows: all.filter(o => (view.tab === 'all' || o.nophoto) && (!q || `${o.code} ${o.name} ${o.province}`.toLowerCase().includes(q))) };
+    const round = latest(), q = $('photoSearch').value.trim().toLowerCase(), has = (...words) => !q || words.join(' ').toLowerCase().includes(q);
+    const all = round ? countRound(round, view.data.vendors).offices : [], items = round ? listItems(round, view.data.vendors) : [];
+    const rows = view.tab === 'items' ? (items || []).filter(i => has(i.barcode, i.code, i.name, i.province, i.officer, ...i.phones, ...i.phones.map(p => p.replaceAll('-', '')), i.vendor))
+      : all.filter(o => (view.tab === 'all' || o.nophoto) && has(o.code, o.name, o.province));
+    return { all, items, rows };
   };
+  const itemLines = i => [`📦 บาร์โค้ด : ${i.barcode || '—'}`, `🏤 ที่ทำการ : ${i.code} - ${i.name || '—'}`, `👤 ชื่อเจ้าหน้าที่ : ${i.officer || 'ไม่ระบุ'}`, `📞 เบอร์โทร : ${i.phones.join(', ') || 'ไม่ระบุ'}`];
+  const copy = async (text, done) => { try { await navigator.clipboard.writeText(text); toast(done); } catch { toast('เบราว์เซอร์นี้คัดลอกไม่ได้ กรุณาเลือกข้อความเอง'); } };
 
   function problems() {
     const { data } = view, out = [], state = data?.token.state;
@@ -68,17 +82,26 @@ export function initPhotos({ api, toast, csvDownload, pagerHtml, every, signedOu
       tile('mov', 'พบมากที่สุด', hit[0] ? esc(hit[0].name || hit[0].code) : '—', '', hit[0] ? `${esc(hit[0].code)} · ${fmtInt(hit[0].nophoto)} ชิ้น` : 'ไม่มีที่ทำการที่ต้องติดตาม');
     drawOffices(); drawRounds(); drawToken();
   }
+  const itemsTable = (page, from) => '<thead><tr><th class="num">ลำดับ</th><th>📦 บาร์โค้ด</th><th>🏤 ที่ทำการ</th><th>👤 ชื่อเจ้าหน้าที่</th><th>📞 เบอร์โทร</th><th>ผู้ขาย</th></tr></thead><tbody>' +
+    page.map((i, n) => `<tr class="${n && page[n - 1].code === i.code ? '' : 'newoffice'}"><td class="num" data-l="ลำดับ">${fmtInt(from + n + 1)}</td>
+      <td class="strong" data-l="📦 บาร์โค้ด"><span class="barcode">${esc(i.barcode || '—')}</span>${i.barcode ? `<button type="button" class="copybtn" data-copy="${esc(i.barcode)}" title="คัดลอกบาร์โค้ด" aria-label="คัดลอกบาร์โค้ด ${esc(i.barcode)}">${ic('copy')}</button>` : ''}</td>
+      <td data-l="🏤 ที่ทำการ"><span><b class="ink">${esc(i.code)} - ${esc(i.name || '—')}</b><small class="owner">${esc(i.province)}</small></span></td>
+      <td data-l="👤 ชื่อเจ้าหน้าที่">${i.officer ? esc(i.officer) : '<span class="t-none">ไม่ระบุ</span>'}</td>
+      <td data-l="📞 เบอร์โทร"><span>${i.phones.map(p => `<a class="tel" href="tel:${esc(p.replaceAll('-', ''))}">${esc(p)}</a>`).join('') || '<span class="t-none">ไม่ระบุ</span>'}</span></td>
+      <td data-l="ผู้ขาย">${esc(i.vendor)}</td></tr>`).join('');
   function drawOffices() {
-    const { all, rows } = rowsOf(), pages = Math.max(1, Math.ceil(rows.length / PAGE)), full = every();
+    const { all, items, rows } = rowsOf(), byItem = view.tab === 'items', pages = Math.max(1, Math.ceil(rows.length / PAGE)), full = every();
     view.page = Math.min(Math.max(1, view.page), pages);
     const from = full ? 0 : (view.page - 1) * PAGE, page = full ? rows : rows.slice(from, from + PAGE);
-    $('photoTabs').innerHTML = [['no', 'ไม่ได้ถ่ายภาพ', all.filter(o => o.nophoto).length], ['all', 'ทุกที่ทำการ', all.length]]
+    $('photoTabs').innerHTML = [['items', 'รายชิ้น', all.reduce((s, o) => s + o.nophoto, 0)], ['no', 'สรุปรายที่ทำการ', all.filter(o => o.nophoto).length], ['all', 'ทุกที่ทำการ', all.length]]
       .map(([k, t, n]) => `<button type="button" data-tab="${k}" class="${view.tab === k ? 'active' : ''}" aria-pressed="${view.tab === k}">${t} (${fmtInt(n)})</button>`).join('');
-    const none = !latest() ? 'ยังไม่มีข้อมูลของวันที่เลือก' : $('photoSearch').value.trim() ? 'ไม่พบที่ทำการที่ค้นหา' : 'ไม่พบที่ทำการที่ไม่ได้ถ่ายภาพ';
-    $('photoTable').innerHTML = '<thead><tr><th>รหัส</th><th>ชื่อที่ทำการ</th><th>สังกัด</th><th class="num">ไม่ได้ถ่ายภาพ (ชิ้น)</th><th class="num">ชิ้นงานทั้งหมด</th><th class="num">%</th><th>ผู้ขายที่พบ</th></tr></thead><tbody>' +
+    const none = !latest() ? 'ยังไม่มีข้อมูลของวันที่เลือก' : byItem && !items ? 'รอบนี้ดึงก่อนที่ระบบจะเก็บรายละเอียดรายชิ้น กด "ดึงข้อมูลตอนนี้"' : $('photoSearch').value.trim() ? 'ไม่พบรายการที่ค้นหา' : 'ไม่พบชิ้นงานที่ไม่ได้ถ่ายภาพ';
+    $('photoCopy').classList.toggle('hidden', !byItem); $('photoCopy').disabled = !rows.length;
+    $('photoTable').classList.toggle('itemtable', byItem);
+    $('photoTable').innerHTML = byItem ? itemsTable(page, from) + (page.length ? '' : `<tr><td class="emptycell" colspan="6">${none}</td></tr>`) + '</tbody>' : '<thead><tr><th>รหัส</th><th>ชื่อที่ทำการ</th><th>สังกัด</th><th class="num">ไม่ได้ถ่ายภาพ (ชิ้น)</th><th class="num">ชิ้นงานทั้งหมด</th><th class="num">%</th><th>ผู้ขายที่พบ</th></tr></thead><tbody>' +
       (page.map(o => `<tr><td class="strong">${esc(o.code)}</td><td>${esc(o.name || '—')}${ownerTag(o.code)}</td><td>${esc(o.province)}</td><td class="num qty${o.nophoto ? ' photohit' : ''}">${fmtInt(o.nophoto)}</td><td class="num">${fmtInt(o.parcels)}</td><td class="num">${fmtPct(o.nophoto / o.parcels * 100)}</td><td>${esc(o.by.join(', ') || '—')}</td></tr>`).join('') ||
       `<tr><td class="emptycell" colspan="7">${none}</td></tr>`) + '</tbody>';
-    $('photoPager').innerHTML = full ? '' : pagerHtml(view.page, pages, from, page.length, rows.length, 'ที่ทำการ');
+    $('photoPager').innerHTML = full ? '' : pagerHtml(view.page, pages, from, page.length, rows.length, byItem ? 'ชิ้น' : 'ที่ทำการ');
   }
   function drawRounds() {
     const { data } = view;
@@ -134,7 +157,16 @@ export function initPhotos({ api, toast, csvDownload, pagerHtml, every, signedOu
   $('photoSearch').oninput = () => { view.page = 1; drawOffices(); };
   $('photoTabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { view.tab = b.dataset.tab; view.page = 1; drawOffices(); } };
   $('photoPager').onclick = e => { const b = e.target.closest('[data-page]'); if (b && !b.disabled) { view.page = Number(b.dataset.page); drawOffices(); } };
-  $('photoCsv').onclick = () => csvDownload(`parcelflow-nophoto-${view.date}.csv`, [
+  $('photoTable').onclick = e => { const b = e.target.closest('[data-copy]'); if (b) copy(b.dataset.copy, 'คัดลอกบาร์โค้ดแล้ว ' + b.dataset.copy); };
+  $('photoCopy').onclick = () => {
+    const { rows } = rowsOf();
+    copy(`ชิ้นงานที่ไม่ได้ถ่ายภาพ ปข.5 วันที่ ${thaiDate(view.date, true)} · ข้อมูลเวลา ${timeLabel(latest().at, view.date)} น. · ${fmtInt(rows.length)} ชิ้น\n\n` + rows.map((i, n) => `${n + 1}. ${itemLines(i).join('\n')}`).join('\n\n'), `คัดลอก ${fmtInt(rows.length)} รายการแล้ว`);
+  };
+  const cell = s => (/^[=+\-@]/.test(s) ? "'" + s : s); // a name must not start a formula in Excel
+  $('photoCsv').onclick = () => view.tab === 'items' ? csvDownload(`parcelflow-nophoto-items-${view.date}.csv`, [
+    ['ลำดับ', 'บาร์โค้ด', 'รหัสที่ทำการ', 'ชื่อที่ทำการ', 'สังกัด', 'ชื่อเจ้าหน้าที่', 'เบอร์โทร', 'ผู้ขาย'],
+    ...rowsOf().rows.map((i, n) => [n + 1, cell(i.barcode), i.code, i.name, i.province, cell(i.officer), i.phones.join(', '), i.vendor])
+  ]) : csvDownload(`parcelflow-nophoto-${view.date}.csv`, [
     ['รหัสที่ทำการ', 'ชื่อที่ทำการ', 'สังกัด', 'ไม่ได้ถ่ายภาพ (ชิ้น)', 'ชิ้นงานทั้งหมด', 'เปอร์เซ็นต์', 'ผู้ขายที่พบ', 'ควบคุมโดย'],
     ...rowsOf().rows.map(o => [o.code, o.name, o.province, o.nophoto, o.parcels, (o.nophoto / o.parcels * 100).toFixed(2), o.by.join(', '), parentOf(o.code)])
   ]);
@@ -164,7 +196,7 @@ export function initPhotos({ api, toast, csvDownload, pagerHtml, every, signedOu
       if (date !== view.date) { Object.assign(view, { data: null, error: '' }); }
       Object.assign(view, { date, page: 1 });
       draw(); await load();
-      const round = latest(), old = !round || Date.now() - stamp(round.at) > (date === bangkokNow().date ? OLD_MS : OLD_PAST_MS); // ePOD still turns Waiting into NoPhoto days later
+      const round = latest(), old = !round || !listItems(round, view.data.vendors) || Date.now() - stamp(round.at) > (date === bangkokNow().date ? OLD_MS : OLD_PAST_MS); // ePOD still turns Waiting into NoPhoto days later
       if (view.date === date && old && !view.busy && !view.tried.has(date) && usable(view.data?.token)) { view.tried.add(date); fetchNow(); } // once per day and visit
     },
     /** Signed out: nothing of this menu stays on the page. */

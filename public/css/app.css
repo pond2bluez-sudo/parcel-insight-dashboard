@@ -996,3 +996,12 @@ html:not([data-theme="dark"]) { color-scheme: light; }
 #photoTable td.photohit { color: var(--up); }
 .phototoken { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 12px 0 8px; } .phototoken .grow { flex: 1 1 260px; max-width: 520px; }
 .photocard.uploadbox { border-color: var(--line); }
+.itemtable td { vertical-align: middle; } .itemtable :is(th, td):first-child { width: 1%; } .itemtable tr.newoffice:not(:first-child) td { border-top: 1px solid var(--line); }
+.itemtable .barcode { font-family: 'Manrope', var(--font); letter-spacing: .02em; } .itemtable b.ink { color: var(--ink); } .itemtable small.owner { display: block; } .itemtable .tel { display: block; color: var(--indigo); font-weight: 700; text-decoration: none; } .itemtable .tel:hover { text-decoration: underline; }
+.copybtn { border: 0; background: none; padding: 4px; margin-left: 6px; border-radius: 8px; color: var(--muted); cursor: pointer; vertical-align: middle; } .copybtn:hover { color: var(--indigo); background: var(--indigo-soft); } .copybtn .ic { width: 15px; height: 15px; display: block; }
+@media (max-width: 720px) { /* one card for each parcel */
+  .itemtable, .itemtable tbody, .itemtable tr { display: block; } .itemtable thead { display: none; } .itemtable { white-space: normal; }
+  .itemtable tr { padding: 12px 14px; border-bottom: 1px solid var(--line); } .itemtable td, .itemtable tr.newoffice:not(:first-child) td { display: flex; align-items: center; gap: 10px; padding: 4px 0; border: 0; text-align: left; } .itemtable :is(th, td):first-child { width: auto; }
+  .itemtable td[data-l]::before { content: attr(data-l); flex: 0 0 9.5em; color: var(--muted); font-weight: 700; font-size: calc(11.5px * var(--fs)); text-align: left; } .itemtable td.emptycell { justify-content: center; } .itemtable .copybtn { padding: 8px; margin: -8px 0; }
+}
+@media print { .copybtn { display: none; } }
