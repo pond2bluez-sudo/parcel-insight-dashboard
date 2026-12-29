@@ -26,6 +26,7 @@
       <button class="nav" data-cat="cod"><span class="navicon" data-ic="cash"></span><span>COD Reminder</span></button>
       <button class="nav" data-cat="return"><span class="navicon" data-ic="ret"></span><span>Return Reminder</span></button>
       <button class="nav" data-cat="movement"><span class="navicon brandpair" data-brands></span><span>Shopee / TikTok</span></button>
+      <button class="nav hidden" data-admin data-cat="photo"><span class="navicon" data-ic="camera"></span><span>ParcelFlow</span></button>
     </div>
     <div class="sidetitle" data-mini="ชม.">รายงาน ปจ.เชียงใหม่</div>
     <div class="navlist">
@@ -33,6 +34,7 @@
       <button class="nav" data-cat="cm:cod" data-tip="COD Reminder · ปจ.เชียงใหม่"><span class="navicon" data-ic="cash"></span><span>COD Reminder</span></button>
       <button class="nav" data-cat="cm:return" data-tip="Return Reminder · ปจ.เชียงใหม่"><span class="navicon" data-ic="ret"></span><span>Return Reminder</span></button>
       <button class="nav" data-cat="cm:movement" data-tip="Shopee / TikTok · ปจ.เชียงใหม่"><span class="navicon brandpair" data-brands></span><span>Shopee / TikTok</span></button>
+      <button class="nav hidden" data-admin data-cat="cm:photo" data-tip="ParcelFlow · ปจ.เชียงใหม่"><span class="navicon" data-ic="camera"></span><span>ParcelFlow</span></button>
       <button class="nav hidden" id="areaNav" data-cat="cm:offices" data-tip="ตั้งค่าที่ทำการ ปจ.เชียงใหม่ (ผู้ดูแล)"><span class="navicon" data-ic="gear"></span><span>ตั้งค่าที่ทำการ</span></button>
     </div>
     </nav>
@@ -236,6 +238,39 @@
       <div class="pager" id="areaPager"></div>
     </section>
 
+    <section class="card hidden photocard" id="photoPanel" aria-label="ชิ้นงานที่ไม่ได้ถ่ายภาพ จาก ParcelFlow (ผู้ดูแล)">
+      <div class="tablehead">
+        <div class="withic"><span class="hic red" data-ic="camera"></span><h2>ชิ้นงานที่ไม่ได้ถ่ายภาพ (NoPhoto) <span class="lock">ผู้ดูแลเท่านั้น</span></h2><p class="sub" id="photoSub" role="status"></p></div>
+        <div class="tools"><button class="btn primary" id="photoRun" type="button" disabled>ดึงข้อมูลตอนนี้</button></div>
+      </div>
+      <div class="setalert hidden" id="photoAlert" role="alert"></div>
+      <div class="osum" id="photoTiles"></div>
+    </section>
+    <section class="card hidden photocard" aria-label="ที่ทำการที่ไม่ได้ถ่ายภาพ">
+      <div class="tablehead">
+        <div class="withic"><span class="hic navy" data-ic="office"></span><h2>ที่ทำการ</h2><p class="sub">เรียงตามจำนวนที่ไม่ได้ถ่ายภาพ จากมากไปน้อย</p></div>
+        <div class="tools"><input class="search" id="photoSearch" placeholder="ค้นหารหัส ชื่อ หรือสังกัด…" aria-label="ค้นหาที่ทำการในข้อมูล ParcelFlow"><button class="btn ghost" id="photoCsv" type="button">CSV</button></div>
+      </div>
+      <div class="areatabs"><div class="segmented" id="photoTabs" role="group" aria-label="กลุ่มที่ทำการ"></div></div>
+      <div class="scroll pagedscroll"><table class="table" id="photoTable"></table></div>
+      <div class="pager" id="photoPager"></div>
+    </section>
+    <section class="card hidden photocard" aria-label="รอบการดึงข้อมูล ParcelFlow">
+      <div class="tablehead"><div class="withic"><span class="hic blue" data-ic="clock"></span><h2>แต่ละรอบของวันที่เลือก</h2><p class="sub">ดึงเองทุกชั่วโมง 12:05–21:05 น. แยกจากบอท Telegram</p></div></div>
+      <div class="scroll"><table class="table" id="photoRounds"></table></div>
+    </section>
+    <section class="card hidden photocard uploadbox" aria-label="Token ของ ParcelFlow (ผู้ดูแล)">
+      <div class="withic"><span class="hic gold" data-ic="lock"></span><h2>Bearer token ของ ParcelFlow</h2><p class="sub">ใช้เฉพาะ Dashboard นี้ ไม่เกี่ยวกับ token ที่บอท Telegram ใช้</p></div>
+      <p id="photoTokenState"></p>
+      <form class="phototoken" id="photoTokenForm" autocomplete="off">
+        <div class="field grow"><label for="photoToken">วาง Bearer token ใหม่</label><input type="password" id="photoToken" autocomplete="new-password" spellcheck="false" maxlength="8000"></div>
+        <button class="btn primary" id="photoTokenSave" type="submit">ตรวจแล้วบันทึก</button>
+        <button class="btn danger hidden" id="photoTokenDrop" type="button">ลบ token</button>
+      </form>
+      <p class="sub" id="photoTokenSay" role="status"></p>
+      <p class="sub">ระบบลอง token กับ ParcelFlow ก่อน ถ้าใช้ไม่ได้จะเก็บของเดิมไว้ token เก็บแบบเข้ารหัสและไม่แสดงกลับมาที่หน้านี้</p>
+    </section>
+
     <section class="card hidden" id="setsPanel" aria-label="จัดการชุดข้อมูล (ผู้ดูแล)">
       <div class="tablehead">
         <div class="withic"><span class="hic gold" data-ic="layers"></span><h2>ชุดข้อมูลของวันที่เลือก <span class="lock">ผู้ดูแลเท่านั้น</span></h2><p class="sub">แต่ละชุดเก็บ ประเภทงาน · ช่วงวันคงค้าง · วันที่รายงาน · เวลาของชุดข้อมูล · จำนวนชิ้นรวม</p></div>
@@ -266,6 +301,7 @@
   <button data-mcat="cod"><b data-ic="cash"></b>COD</button>
   <button data-mcat="return"><b data-ic="ret"></b>Return</button>
   <button data-mcat="movement"><b class="brandpair" data-brands></b>Shopee/TikTok</button>
+  <button class="hidden" data-admin data-mcat="photo"><b data-ic="camera"></b>ParcelFlow</button>
 </nav>
 
 <div class="modalback" id="loginBack">

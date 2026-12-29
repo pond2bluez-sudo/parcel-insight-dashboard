@@ -3,6 +3,7 @@ import {
 } from './public/js/core.mjs';
 import { duplicateLevel, setKey } from './public/js/checks.mjs';
 import { AREA, OFFICE_NAMES } from './public/js/offices.mjs';
+import { PHOTO_SCHEMA, photoRoute, photoTick } from './photo.mjs';
 
 // Tables are created on demand (Workers Builds deploys code only and does not run D1 migrations).
 // The legacy `snapshots` / `snapshot_chunks` tables are never modified; their rows are read as hourly history.
@@ -33,7 +34,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS area_offices (area TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', added_at TEXT NOT NULL, PRIMARY KEY(area, code))`,
   `CREATE TABLE IF NOT EXISTS area_edits (area TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', hidden INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY(area, code))`,
   `CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS upload_keys (machine_id TEXT PRIMARY KEY, machine TEXT NOT NULL DEFAULT '', key_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, used_at TEXT)`
+  `CREATE TABLE IF NOT EXISTS upload_keys (machine_id TEXT PRIMARY KEY, machine TEXT NOT NULL DEFAULT '', key_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, used_at TEXT)`,
+  ...PHOTO_SCHEMA
 ];
 const schemaReady = new WeakMap();
 function ensureSchema(env) {
@@ -57,6 +59,11 @@ export default {
     } catch (error) {
       return secure(json({ error: 'ระบบประมวลผลคำขอไม่สำเร็จ' }, 500));
     }
+  },
+  /** Timed rounds of the ParcelFlow menu, see `triggers` in wrangler.jsonc. */
+  async scheduled(controller, env) {
+    await ensureSchema(env);
+    await photoTick(env, controller.scheduledTime);
   }
 };
 
@@ -108,6 +115,10 @@ async function route(request, env, url) {
   if (p === '/api/area/found' && m === 'GET') {
     if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
     return readFound(env);
+  }
+  if (p === '/api/photo' || p.startsWith('/api/photo/')) {
+    if (!(await isAdmin(request, env))) return json({ error: 'ต้องเข้าสู่ระบบผู้ดูแลก่อน' }, 401);
+    return photoRoute(request, env, url, json);
   }
   return json({ error: 'ไม่พบ API' }, 404);
 }

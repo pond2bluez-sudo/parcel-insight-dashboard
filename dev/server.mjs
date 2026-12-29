@@ -17,6 +17,7 @@ const env = {
   ADMIN_USERNAME: process.env.DEV_ADMIN_USER || '',
   ADMIN_PASSWORD: process.env.DEV_ADMIN_PASS || '',
   SESSION_SECRET: process.env.DEV_ADMIN_PASS ? 'local-dev-session-secret-0123456789abcdef' : '',
+  EPOD_URL: process.env.DEV_EPOD_URL || '',
   ASSETS: {
     async fetch(req) {
       let p = decodeURIComponent(new URL(req.url).pathname);

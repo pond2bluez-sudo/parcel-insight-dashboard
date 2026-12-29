@@ -990,3 +990,9 @@ html:is([data-fs="xl"], [data-fs="xxl"]) .shcards { grid-template-columns: repea
 html:not([data-theme="dark"]) { color-scheme: light; }
 /* computers that may send without a sign-in */
 #autoBody .autokey { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 10px; margin: 8px 0 0; } #autoBody .autokey > span { flex: 1 1 200px; min-width: 0; } .autokey svg { width: 1em; height: 1em; margin-right: 5px; vertical-align: -.12em; color: var(--down); }
+
+/* ParcelFlow menu (admin) */
+.main.photos > :not(.topbar, .areasw, .photocard, .footer, .printhead) { display: none !important; } .main.photos #capBtn { display: none; }
+#photoTable td.photohit { color: var(--up); }
+.phototoken { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 12px 0 8px; } .phototoken .grow { flex: 1 1 260px; max-width: 520px; }
+.photocard.uploadbox { border-color: var(--line); }

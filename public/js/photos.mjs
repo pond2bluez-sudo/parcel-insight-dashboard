@@ -1,0 +1,178 @@
+// ParcelFlow menu (signed-in admins only): parcels without a photo, per post office. The figures come from /api/photo; the token never comes back from it.
+import { bangkokNow, fmtInt, fmtPct, provinceOf, thaiDate, timeLabel } from './core.mjs';
+import { ic, ownerTag } from './icons.mjs';
+import { AREA, isHidden, officeName, parentOf } from './offices.mjs';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const PAGE = 20, OLD_MS = 60 * 60e3, AT_ONCE = 2;
+const stamp = at => Date.parse(at + ':00+07:00');
+
+/** One round as the page counts it. area: only the offices of ปจ.เชียงใหม่. → { at, auto, complete, parcels, nophoto, offices } with offices sorted by parcels without a photo. */
+export function countRound(round, vendors, area = false) {
+  const label = new Map(vendors.map(v => [v.id, v.label])), offices = new Map();
+  for (const part of round.parts) for (const [code, name, parcels, nophoto] of part.offices) {
+    const province = provinceOf(code);
+    if (area && (province !== AREA || isHidden(code))) continue;
+    const o = offices.get(code) || { code, name: officeName(code) || name, province, parcels: 0, nophoto: 0, by: [] };
+    o.parcels += parcels; o.nophoto += nophoto;
+    if (nophoto) o.by.push(`${label.get(part.vendor) || part.vendor} ${fmtInt(nophoto)}`);
+    offices.set(code, o);
+  }
+  const list = [...offices.values()].sort((a, b) => b.nophoto - a.nophoto || b.parcels - a.parcels || a.code.localeCompare(b.code));
+  const sum = k => list.reduce((s, o) => s + o[k], 0);
+  return { at: round.at, auto: round.auto, complete: round.complete, parcels: sum('parcels'), nophoto: sum('nophoto'), unknown: round.parts.reduce((s, p) => s + p.unknown, 0), offices: list };
+}
+
+const TOKEN = {
+  ok: ['down', 'ใช้ได้'], soon: ['warn', 'ใกล้หมดอายุ'], unknown: ['none', 'อ่านวันหมดอายุไม่ได้'],
+  expired: ['up', 'หมดอายุแล้ว'], refused: ['up', 'ParcelFlow ไม่ยอมรับ'], missing: ['none', 'ยังไม่มี token']
+};
+const usable = t => !!t && !['missing', 'expired', 'refused'].includes(t.state);
+
+/** env: { api, toast, csvDownload, pagerHtml, every, signedOut }. every(): list all offices (print). */
+export function initPhotos({ api, toast, csvDownload, pagerHtml, every, signedOut }) {
+  const view = { date: '', area: false, data: null, error: '', tab: 'no', page: 1, busy: '', run: 0, tried: new Set() };
+  const latest = () => view.data?.rounds.findLast(r => r.complete);
+  const rowsOf = () => {
+    const round = latest(), q = $('photoSearch').value.trim().toLowerCase();
+    const all = round ? countRound(round, view.data.vendors, view.area).offices : [];
+    return { all, rows: all.filter(o => (view.tab === 'all' || o.nophoto) && (!q || `${o.code} ${o.name} ${o.province}`.toLowerCase().includes(q))) };
+  };
+
+  function problems() {
+    const { data } = view, out = [], state = data?.token.state;
+    if (view.error) out.push(view.error);
+    if (state === 'expired' || state === 'refused') out.push(`token ของ ParcelFlow ${TOKEN[state][1]} กรุณาวาง token ใหม่ที่ด้านล่าง ระหว่างนี้จะไม่มีข้อมูลใหม่`);
+    if (state === 'soon') out.push(`token ของ ParcelFlow จะหมดอายุ ${when(data.token.expiresAt)}`);
+    if (data?.auto && !data.auto.ok && data.auto.at.slice(0, 10) === view.date) out.push(`รอบอัตโนมัติ ${data.auto.at.slice(11)} น. ดึงไม่ครบ${data.auto.error ? ': ' + data.auto.error : ''}`);
+    const round = latest();
+    if (round && round.parts.some(p => p.unknown)) out.push(`พบสถานะภาพที่ระบบไม่รู้จัก ${fmtInt(round.parts.reduce((s, p) => s + p.unknown, 0))} ชิ้น จำนวนที่ไม่ได้ถ่ายภาพอาจไม่ครบ`);
+    return out;
+  }
+  const when = ms => { const n = bangkokNow(new Date(ms)); return `${thaiDate(n.date, true)} ${n.time} น.`; };
+  const tile = (cls, label, value, unit, note) => `<div class="ostile ${cls}"><span>${label}</span><b>${value}${unit ? `<small>${unit}</small>` : ''}</b><em>${note}</em></div>`;
+  const chip = d => (d == null ? '—' : `<span class="chg ${d < 0 ? 'down' : d > 0 ? 'up' : 'flat'}"><i>${d < 0 ? '▼' : d > 0 ? '▲' : '●'}</i>${d > 0 ? '+' : ''}${fmtInt(d)}</span>`);
+
+  function draw() {
+    const { data } = view, own = view.area ? ' ' + AREA : ' ปข.5', round = latest(), now = round && countRound(round, data.vendors, view.area);
+    const bad = problems();
+    $('photoAlert').innerHTML = bad.length ? `${ic('alert')}<div>${bad.map(esc).join('<br>')}</div>` : '';
+    $('photoAlert').classList.toggle('hidden', !bad.length);
+    $('photoSub').textContent = view.busy || (!data ? (view.error ? 'ไม่มีข้อมูลแสดง' : 'กำลังโหลดข้อมูล…') : round ? `ข้อมูลเวลา ${timeLabel(round.at, view.date)} น.${own} · ยอดครบตาม ePOD ทุกผู้ขาย` : usable(data.token) ? 'ยังไม่มีข้อมูลของวันที่เลือก กด "ดึงข้อมูลตอนนี้"' : 'ยังไม่มีข้อมูล');
+    $('photoRun').disabled = !!view.busy || !usable(data?.token);
+    const hit = now ? now.offices.filter(o => o.nophoto) : [];
+    $('photoTiles').innerHTML = !now ? '' :
+      tile('money', 'ไม่ได้ถ่ายภาพ', fmtInt(now.nophoto), 'ชิ้น', now.nophoto ? `${fmtPct(now.nophoto / now.parcels * 100)} ของชิ้นงานทั้งหมด` : 'ไม่พบชิ้นงานที่ไม่ได้ถ่ายภาพ') +
+      tile('ofc', 'ที่ทำการที่พบ', fmtInt(hit.length), 'แห่ง', `จาก ${fmtInt(now.offices.length)} แห่งที่มีชิ้นงาน`) +
+      tile('', 'ชิ้นงานทั้งหมด', fmtInt(now.parcels), 'ชิ้น', 'ชิ้นงานใน ePOD ของวันที่เลือก') +
+      tile('mov', 'พบมากที่สุด', hit[0] ? esc(hit[0].name || hit[0].code) : '—', '', hit[0] ? `${esc(hit[0].code)} · ${fmtInt(hit[0].nophoto)} ชิ้น` : 'ไม่มีที่ทำการที่ต้องติดตาม');
+    drawOffices(); drawRounds(); drawToken();
+  }
+  function drawOffices() {
+    const { all, rows } = rowsOf(), pages = Math.max(1, Math.ceil(rows.length / PAGE)), full = every();
+    view.page = Math.min(Math.max(1, view.page), pages);
+    const from = full ? 0 : (view.page - 1) * PAGE, page = full ? rows : rows.slice(from, from + PAGE);
+    $('photoTabs').innerHTML = [['no', 'ไม่ได้ถ่ายภาพ', all.filter(o => o.nophoto).length], ['all', 'ทุกที่ทำการ', all.length]]
+      .map(([k, t, n]) => `<button type="button" data-tab="${k}" class="${view.tab === k ? 'active' : ''}" aria-pressed="${view.tab === k}">${t} (${fmtInt(n)})</button>`).join('');
+    const none = !latest() ? 'ยังไม่มีข้อมูลของวันที่เลือก' : $('photoSearch').value.trim() ? 'ไม่พบที่ทำการที่ค้นหา' : 'ไม่พบที่ทำการที่ไม่ได้ถ่ายภาพ';
+    $('photoTable').innerHTML = '<thead><tr><th>รหัส</th><th>ชื่อที่ทำการ</th><th>สังกัด</th><th class="num">ไม่ได้ถ่ายภาพ (ชิ้น)</th><th class="num">ชิ้นงานทั้งหมด</th><th class="num">%</th><th>ผู้ขายที่พบ</th></tr></thead><tbody>' +
+      (page.map(o => `<tr><td class="strong">${esc(o.code)}</td><td>${esc(o.name || '—')}${ownerTag(o.code)}</td><td>${esc(o.province)}</td><td class="num qty${o.nophoto ? ' photohit' : ''}">${fmtInt(o.nophoto)}</td><td class="num">${fmtInt(o.parcels)}</td><td class="num">${fmtPct(o.nophoto / o.parcels * 100)}</td><td>${esc(o.by.join(', ') || '—')}</td></tr>`).join('') ||
+      `<tr><td class="emptycell" colspan="7">${none}</td></tr>`) + '</tbody>';
+    $('photoPager').innerHTML = full ? '' : pagerHtml(view.page, pages, from, page.length, rows.length, 'ที่ทำการ');
+  }
+  function drawRounds() {
+    const { data } = view;
+    let before = null;
+    const rows = (data?.rounds || []).map(r => {
+      const c = countRound(r, data.vendors, view.area), diff = r.complete && before != null ? c.nophoto - before : null;
+      if (r.complete) before = c.nophoto;
+      return `<tr><td class="strong">${esc(timeLabel(r.at, view.date))} น.</td><td class="num qty">${r.complete ? fmtInt(c.nophoto) : '—'}</td><td class="num">${chip(diff)}</td><td class="num">${r.complete ? fmtInt(c.offices.filter(o => o.nophoto).length) : '—'}</td><td>${r.auto ? 'อัตโนมัติ' : 'กดดึงเอง'}</td><td>${r.complete ? '<span class="pill down">ครบ</span>' : `<span class="pill warn">ได้ ${r.parts.length} จาก ${data.vendors.length} ผู้ขาย</span>`}</td></tr>`;
+    });
+    $('photoRounds').innerHTML = '<thead><tr><th>เวลา</th><th class="num">ไม่ได้ถ่ายภาพ (ชิ้น)</th><th class="num">เทียบรอบก่อน</th><th class="num">ที่ทำการ</th><th>ที่มา</th><th>ผลการดึง</th></tr></thead><tbody>' + (rows.reverse().join('') || '<tr><td class="emptycell" colspan="6">ยังไม่มีรอบของวันที่เลือก</td></tr>') + '</tbody>';
+  }
+  function drawToken() {
+    const t = view.data?.token, [cls, word] = TOKEN[t?.state] || ['none', '—'];
+    $('photoTokenState').innerHTML = `<span class="pill ${cls}">${word}</span>${t?.expiresAt ? ` <span class="sub">หมดอายุ ${when(t.expiresAt)}</span>` : ''}`;
+    $('photoTokenDrop').classList.toggle('hidden', !t || t.state === 'missing');
+  }
+
+  async function load() {
+    const run = ++view.run, date = view.date;
+    try {
+      const data = await api('photo?date=' + date);
+      if (run !== view.run) return;
+      Object.assign(view, { data, error: '' });
+    } catch (e) {
+      if (run !== view.run) return;
+      if (e.status === 401) return signedOut();
+      Object.assign(view, { data: null, error: 'โหลดข้อมูลไม่สำเร็จ: ' + e.message });
+    }
+    draw();
+  }
+  /** Reads every vendor of the shown day, two at a time. A vendor that fails is named; what was read stays. */
+  async function fetchNow() {
+    if (view.busy || !usable(view.data?.token)) return;
+    const date = view.date, n = bangkokNow(), roundAt = `${n.date}T${n.time}`, queue = [...view.data.vendors], failed = [], all = queue.length;
+    let done = 0, stop = false;
+    const say = () => { view.busy = `กำลังดึงจาก ParcelFlow ของวันที่ ${thaiDate(date, true)} · เสร็จ ${done} จาก ${all} ผู้ขาย`; if (view.date) draw(); };
+    say();
+    await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+      while (queue.length && !stop) {
+        const v = queue.shift();
+        try { await api('photo/fetch', { method: 'POST', body: JSON.stringify({ date, vendor: v.id, roundAt }) }); done++; }
+        catch (e) { failed.push(`${v.label}: ${e.message}`); if ([401, 409, 503].includes(e.status)) stop = true; }
+        say();
+      }
+    }));
+    view.busy = '';
+    if (!view.date) return; // signed out meanwhile
+    await load();
+    if (failed.length) { view.error = (view.date === date ? '' : `วันที่ ${thaiDate(date, true)} · `) + 'ดึงไม่ครบ ' + failed.join(' · '); draw(); } else toast('ดึงข้อมูลจาก ParcelFlow ครบแล้ว');
+  }
+
+  $('photoRun').onclick = fetchNow;
+  $('photoSearch').oninput = () => { view.page = 1; drawOffices(); };
+  $('photoTabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { view.tab = b.dataset.tab; view.page = 1; drawOffices(); } };
+  $('photoPager').onclick = e => { const b = e.target.closest('[data-page]'); if (b && !b.disabled) { view.page = Number(b.dataset.page); drawOffices(); } };
+  $('photoCsv').onclick = () => csvDownload(`${view.area ? 'chiangmai-' : ''}parcelflow-nophoto-${view.date}.csv`, [
+    ['รหัสที่ทำการ', 'ชื่อที่ทำการ', 'สังกัด', 'ไม่ได้ถ่ายภาพ (ชิ้น)', 'ชิ้นงานทั้งหมด', 'เปอร์เซ็นต์', 'ผู้ขายที่พบ', 'ควบคุมโดย'],
+    ...rowsOf().rows.map(o => [o.code, o.name, o.province, o.nophoto, o.parcels, (o.nophoto / o.parcels * 100).toFixed(2), o.by.join(', '), parentOf(o.code)])
+  ]);
+  async function saveToken(body, done) {
+    const say = $('photoTokenSay'), buttons = [$('photoTokenSave'), $('photoTokenDrop')];
+    buttons.forEach(b => { b.disabled = true; }); say.className = 'sub'; say.textContent = body.token ? 'กำลังตรวจกับ ParcelFlow…' : 'กำลังลบ…';
+    try {
+      const r = await api('photo/token', { method: 'POST', body: JSON.stringify(body) });
+      $('photoToken').value = ''; say.textContent = done;
+      if (view.data) view.data.token = r.token;
+      view.error = ''; draw();
+      if (body.token && !latest()) fetchNow();
+    } catch (e) { if (e.status === 401) return signedOut(); say.className = 'error'; say.textContent = e.message; }
+    finally { buttons.forEach(b => { b.disabled = false; }); }
+  }
+  $('photoTokenForm').onsubmit = e => {
+    e.preventDefault();
+    const token = $('photoToken').value.trim();
+    if (token) saveToken({ token }, 'บันทึก token แล้ว มีผลทันที'); else { $('photoTokenSay').className = 'error'; $('photoTokenSay').textContent = 'วาง token ก่อน'; }
+  };
+  $('photoTokenDrop').onclick = () => { if (confirm('ลบ token ของ ParcelFlow ออกจาก Dashboard?\nเมนูนี้จะไม่ดึงข้อมูลใหม่จนกว่าจะวาง token อีกครั้ง ข้อมูลที่ดึงไว้แล้วและบอท Telegram ไม่เปลี่ยน')) saveToken({ remove: true }, 'ลบ token แล้ว'); };
+
+  return {
+    draw,
+    /** Called when the menu, the day or the area changes, and by the reload button. */
+    async open(date, area) {
+      if (date !== view.date) { Object.assign(view, { data: null, error: '' }); }
+      Object.assign(view, { date, area, page: 1 });
+      draw(); await load();
+      const round = latest(), old = !round || date === bangkokNow().date && Date.now() - stamp(round.at) > OLD_MS;
+      if (view.date === date && old && !view.tried.has(date) && usable(view.data?.token)) { view.tried.add(date); fetchNow(); } // once per day and visit
+    },
+    /** Signed out: nothing of this menu stays on the page. */
+    clear() {
+      Object.assign(view, { date: '', data: null, error: '', busy: '' }); view.run++; view.tried.clear();
+      ['photoTiles', 'photoTable', 'photoPager', 'photoRounds', 'photoTokenState', 'photoAlert', 'photoTabs'].forEach(id => { $(id).innerHTML = ''; });
+      $('photoToken').value = $('photoTokenSay').textContent = $('photoSub').textContent = '';
+    }
+  };
+}

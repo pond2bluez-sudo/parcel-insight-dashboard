@@ -12,6 +12,7 @@ import { initTheme, initFontSize, initNav, initPrint, isDark, notice, warn } fro
 import { initCapture } from './capture.mjs';
 import { basisGap, checkFile, duplicatePairs } from './checks.mjs';
 import { renderShippers, renderSlots, initShippers } from './shippers.mjs';
+import { initPhotos } from './photos.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -63,13 +64,16 @@ function tick() {
 
 /* ---------- navigation ---------- */
 const menuKey = () => (state.area ? 'cm:' : '') + state.category;
-const menuTitle = () => MENUS[menuKey()];
+const menuTitle = () => (inPhotos() ? 'ParcelFlow' + (state.area ? ' · ' + AREA : '') : MENUS[menuKey()]);
 const inSettings = () => state.category === 'offices';
+const inPhotos = () => state.category === 'photo'; // ParcelFlow, for signed-in admins; its figures are not in state.uploads
+const openPhotos = () => photoPage.open(state.date, !!state.area);
 /** key: a menu of the region ('cod') or of ปจ.เชียงใหม่ ('cm:cod'); 'cm:offices' is the settings page of the latter. */
 function setCategory(key) {
   state.area = key.startsWith('cm:') ? 'cm' : ''; state.category = key.replace('cm:', ''); state.group = ''; state.viewAt = ''; state.customBase = ''; state.hidden.clear(); state.setPage = state.officePage = 1;
   render();
   if (inSettings()) areaPage.open();
+  if (inPhotos()) openPhotos();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 function setDate(date) {
@@ -88,6 +92,7 @@ async function findShipLast(ticket) {
 async function load() {
   const ticket = ++state.loading;
   $('viewDate').value = state.date;
+  if (inPhotos()) openPhotos();
   $('statusLine').textContent = 'กำลังโหลดข้อมูล…';
   try {
     const data = await api('day?date=' + encodeURIComponent(state.date));
@@ -137,7 +142,10 @@ function renderFrame() {
   document.querySelectorAll('[data-mcat]').forEach(b => b.classList.toggle('active', b.dataset.mcat === state.category));
   document.querySelectorAll('#areaSwitch [data-area]').forEach(b => b.classList.toggle('active', b.dataset.area === state.area && !settings));
   ['areaNav', 'areaGear'].forEach(id => $(id).classList.toggle('hidden', !state.admin));
+  document.querySelectorAll('[data-admin]').forEach(b => b.classList.toggle('hidden', !state.admin));
   document.querySelector('.main').classList.toggle('settings', settings);
+  document.querySelector('.main').classList.toggle('photos', inPhotos());
+  document.querySelectorAll('.photocard').forEach(c => c.classList.toggle('hidden', !inPhotos()));
   $('areaPanel').classList.toggle('hidden', !settings);
   // uploading, sending status and stored sets belong to the whole region
   ['uploadPanel', 'autoPanel'].forEach(id => $(id).classList.toggle('hidden', !state.admin || !!state.area));
@@ -150,6 +158,12 @@ function render() {
     return;
   }
   const today = bangkokNow().date, own = state.area ? ' ' + AREA : '';
+  if (inPhotos()) {
+    $('thaiDate').textContent = thaiDate(state.date); $('todayBadge').classList.toggle('hidden', state.date !== today); $('viewDate').value = state.date;
+    $('eyebrow').textContent = menuTitle(); $('title').textContent = 'ที่ทำการที่ไม่ได้ถ่ายภาพ' + own;
+    photoPage.draw();
+    return;
+  }
   $('thaiDate').textContent = thaiDate(shownDate());
   $('todayBadge').classList.toggle('hidden', shownDate() !== today);
   $('eyebrow').textContent = menuTitle();
@@ -253,7 +267,7 @@ function seriesFor(cat, group, key, label, color) {
   return { key, label, color, points: pts };
 }
 function renderChart() {
-  if (inSettings()) return;
+  if (inSettings() || inPhotos()) return;
   let series;
   if (state.category === 'all') {
     series = [seriesFor('all', '', 'all', 'รวม COD + Return', COLORS.all), ...CATEGORY_KEYS.map(c => seriesFor(c, '', c, CATEGORIES[c].short, COLORS[c]))];
@@ -648,7 +662,7 @@ async function checkSession() {
   try { state.admin = !!(await api('session')).admin; } catch { state.admin = false; }
   notice.on = state.admin;
   $('adminBtn').textContent = state.admin ? 'ออกจากระบบ' : 'เข้าสู่ระบบผู้ดูแล';
-  if (!state.admin && inSettings()) setCategory('cm:all');
+  if (!state.admin) { photoPage.clear(); if (inSettings()) setCategory('cm:all'); if (inPhotos()) setCategory(state.area ? 'cm:all' : 'all'); }
   renderFrame();
   if (!state.admin) { $('autoBody').innerHTML = roundsHtml = autoMain = ''; autoRounds = []; autoKeys = []; roundPage = 1; }
   $('footNote').classList.toggle('hidden', !state.admin);
@@ -666,7 +680,7 @@ function initLogin() {
     try {
       await api('login', { method: 'POST', body: JSON.stringify({ username: $('loginUser').value, password: $('loginPass').value }) });
       $('loginPass').value = ''; $('loginBack').classList.remove('open');
-      await checkSession(); toast('เข้าสู่ระบบแล้ว'); if (!state.area) $('uploadPanel').scrollIntoView({ behavior: 'smooth' });
+      await checkSession(); toast('เข้าสู่ระบบแล้ว'); if (!state.area && !inPhotos()) $('uploadPanel').scrollIntoView({ behavior: 'smooth' });
     } catch (err) { $('loginError').textContent = err.message; }
   };
 }
@@ -961,7 +975,7 @@ function initUpload() {
 }
 
 /* ---------- offices of ปจ.เชียงใหม่ ---------- */
-let areaPage;
+let areaPage, photoPage;
 const recount = () => { splits = new WeakMap(); areaCuts = new WeakMap(); render(); };
 /** The offices an admin added, renamed or left out. Without an answer the menus use the official lists alone, and the admin is told. */
 async function loadArea() {
@@ -987,6 +1001,7 @@ function init() {
   document.querySelectorAll('[data-mcat]').forEach(b => b.addEventListener('click', () => setCategory((state.area ? 'cm:' : '') + b.dataset.mcat)));
   document.querySelectorAll('#areaSwitch [data-area]').forEach(b => b.addEventListener('click', () => setCategory((b.dataset.area ? 'cm:' : '') + (inSettings() ? 'all' : state.category))));
   areaPage = initArea({ api, toast, onChange: recount });
+  photoPage = initPhotos({ api, toast, csvDownload, pagerHtml, every: everyOffice, signedOut: checkSession });
   $('viewDate').addEventListener('change', e => setDate(e.target.value));
   $('prevDay').onclick = () => setDate(addDays(state.date, -1));
   $('nextDay').onclick = () => setDate(addDays(state.date, 1));
