@@ -1006,3 +1006,5 @@ html:not([data-theme="dark"]) { color-scheme: light; }
 }
 @media print { .copybtn { display: none; } }
 .copybtn.drop:hover { color: var(--up); background: none; } .copybtn:disabled { opacity: .4; cursor: default; } .photostored { padding: 10px 18px 14px; margin: 0; }
+.areatabs.photostates { padding-bottom: 8px; } .itemtable .pill { white-space: nowrap; }
+@media (min-width: 1200px) { html:not([data-fs="lg"], [data-fs="xl"], [data-fs="xxl"]) #photoTiles { grid-template-columns: repeat(5, minmax(0, 1fr)); } }

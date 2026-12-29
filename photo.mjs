@@ -112,22 +112,23 @@ export function countPhotos(bytes) {
   if (text.slice(0, end).replaceAll('"', '').trim() !== COLUMNS) throw new PhotoError('รูปแบบรายงานของ ParcelFlow เปลี่ยนไป จึงยังไม่บันทึก', 502);
   const byKey = new Map(), byCode = new Map(), items = [];
   let rows = 0, unknown = 0, quote = 0;
-  /** Counts one parcel. → the code of its office when it has no photo */
+  /** Counts one parcel. → [code of its office, 1 when it waits for its photo] when it has no photo yet */
   const add = (key, name, picture) => {
     let office = byKey.get(key);
     if (!office) {
       const code = officeCode(plain(key));
-      office = byCode.get(code) || [code, plain(name), 0, 0]; // the same code can be written in more than one way
+      office = byCode.get(code) || [code, plain(name), 0, 0, 0]; // the same code can be written in more than one way
       byKey.set(key, office); byCode.set(code, office);
     }
     rows++; office[2]++;
-    if (picture === 'Completed') return '';
+    if (picture === 'Completed') return null;
     picture = plain(picture).toLowerCase();
-    if (picture === 'nophoto') { office[3]++; return office[0]; }
-    if (picture !== 'completed' && picture !== 'waiting') unknown++;
-    return '';
+    if (picture === 'nophoto') { office[3]++; return [office[0], 0]; }
+    if (picture === 'waiting') { office[4]++; return [office[0], 1]; }
+    if (picture !== 'completed') unknown++;
+    return null;
   };
-  const keep = (code, fields) => { if (code) items.push([code, plain(fields[BARCODE]), plain(fields[OFFICER]), phoneNumbers(plain(fields[PHONE])).join(', ')]); };
+  const keep = (hit, fields) => { if (hit) items.push([hit[0], plain(fields[BARCODE]), plain(fields[OFFICER]), phoneNumbers(plain(fields[PHONE])).join(', '), hit[1]]); };
   for (let at = end + 1; at < size; at = end + 1) {
     end = lineEnd(at);
     if (quote >= 0 && quote < at) quote = text.indexOf('"', at);
@@ -146,8 +147,8 @@ export function countPhotos(bytes) {
     for (let k = 0; k < CODE; k++) { from = text.indexOf(',', from) + 1; if (!from || from > stop) throw broken(); }
     const codeEnd = text.indexOf(',', from), nameEnd = text.indexOf(',', codeEnd + 1), last = text.lastIndexOf(',', stop - 1);
     if (codeEnd < 0 || nameEnd < 0 || last <= nameEnd) throw broken();
-    const code = add(text.slice(from, codeEnd), text.slice(codeEnd + 1, nameEnd), text.slice(last + 1, stop));
-    if (code) { const fields = text.slice(at, stop).split(','); if (fields.length !== WIDTH) throw broken(); keep(code, fields); }
+    const hit = add(text.slice(from, codeEnd), text.slice(codeEnd + 1, nameEnd), text.slice(last + 1, stop));
+    if (hit) { const fields = text.slice(at, stop).split(','); if (fields.length !== WIDTH) throw broken(); keep(hit, fields); }
   }
   return { rows, unknown, offices: [...byCode.values()], items };
 }
@@ -213,7 +214,7 @@ async function readPhotos(env, date) {
   }
   const list = [...rounds.values()].map(r => ({ ...r, complete: VENDORS.every(v => r.parts.some(p => p.vendor === v.id)) }));
   const newest = list.findLast(r => r.complete);
-  for (const r of list) if (r !== newest) for (const p of r.parts) p.offices = p.offices.filter(o => o[3]);
+  for (const r of list) if (r !== newest) for (const p of r.parts) p.offices = p.offices.filter(o => o[3] || o[4]);
   if (newest) {
     const kept = new Map((await env.DB.prepare('SELECT vendor, items FROM photo_items WHERE report_date = ? AND round_at = ?').bind(date, newest.at).all()).results.map(r => [r.vendor, r.items]));
     for (const p of newest.parts) p.items = !kept.has(p.vendor) ? null : kept.get(p.vendor) ? JSON.parse(await open(env, kept.get(p.vendor)) || 'null') : [];

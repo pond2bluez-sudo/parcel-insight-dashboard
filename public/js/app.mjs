@@ -160,7 +160,7 @@ function render() {
   const today = bangkokNow().date, own = state.area ? ' ' + AREA : '';
   if (inPhotos()) {
     $('thaiDate').textContent = thaiDate(state.date); $('todayBadge').classList.toggle('hidden', state.date !== today); $('viewDate').value = state.date;
-    $('eyebrow').textContent = menuTitle(); $('title').textContent = 'ที่ทำการที่ไม่ได้ถ่ายภาพ ปข.5';
+    $('eyebrow').textContent = menuTitle(); $('title').textContent = 'ชิ้นงานที่ไม่ได้ถ่ายภาพและรอภาพ ปข.5';
     photoPage.draw();
     return;
   }

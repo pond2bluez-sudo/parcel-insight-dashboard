@@ -239,17 +239,18 @@
 
     <section class="card hidden photocard" id="photoPanel" aria-label="ชิ้นงานที่ไม่ได้ถ่ายภาพ จาก ParcelFlow (ผู้ดูแล)">
       <div class="tablehead">
-        <div class="withic"><span class="hic red" data-ic="camera"></span><h2>ชิ้นงานที่ไม่ได้ถ่ายภาพ (NoPhoto) <span class="lock">ผู้ดูแลเท่านั้น</span></h2><p class="sub" id="photoSub" role="status"></p></div>
+        <div class="withic"><span class="hic red" data-ic="camera"></span><h2>ชิ้นงานที่ไม่ได้ถ่ายภาพ (NoPhoto) และรอภาพ (Waiting) <span class="lock">ผู้ดูแลเท่านั้น</span></h2><p class="sub" id="photoSub" role="status"></p></div>
         <div class="tools"><button class="btn primary" id="photoRun" type="button" disabled>ดึงข้อมูลตอนนี้</button></div>
       </div>
       <div class="setalert hidden" id="photoAlert" role="alert"></div>
       <div class="osum" id="photoTiles"></div>
     </section>
-    <section class="card hidden photocard" aria-label="รายการที่ไม่ได้ถ่ายภาพ">
+    <section class="card hidden photocard" aria-label="รายการที่ไม่ได้ถ่ายภาพและรอภาพ">
       <div class="tablehead">
-        <div class="withic"><span class="hic navy" data-ic="box"></span><h2>รายการที่ไม่ได้ถ่ายภาพ</h2><p class="sub">เรียงที่ทำการที่พบมากที่สุดก่อน</p></div>
+        <div class="withic"><span class="hic navy" data-ic="box"></span><h2>รายการที่ไม่ได้ถ่ายภาพและรอภาพ</h2><p class="sub">ไม่ได้ถ่ายภาพขึ้นก่อน แล้วเรียงที่ทำการที่พบมากที่สุด</p></div>
         <div class="tools"><input class="search" id="photoSearch" placeholder="ค้นหาบาร์โค้ด ที่ทำการ ชื่อ เบอร์โทร…" aria-label="ค้นหาในข้อมูล ParcelFlow"><button class="btn ghost" id="photoCopy" type="button">คัดลอกรายการ</button><button class="btn ghost" id="photoCsv" type="button">CSV</button></div>
       </div>
+      <div class="areatabs photostates"><div class="segmented" id="photoState" role="group" aria-label="สถานะภาพ"></div></div>
       <div class="areatabs"><div class="segmented" id="photoTabs" role="group" aria-label="รูปแบบรายการ"></div></div>
       <div class="scroll pagedscroll"><table class="table" id="photoTable"></table></div>
       <div class="pager" id="photoPager"></div>

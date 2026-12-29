@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import worker from '../worker.js';
 import { createD1 } from '../dev/d1-shim.mjs';
 import { countPhotos, expiryOf, normalizeToken, phoneNumbers, VENDORS } from '../photo.mjs';
-import { countRound, listItems } from '../public/js/photos.mjs';
+import { countRound, hasWaiting, listItems } from '../public/js/photos.mjs';
 import { addDays, bangkokNow } from '../public/js/core.mjs';
 
 const HEAD = 'รหัสคำสั่งซื้อ,บาร์โค้ด,สถานะ,รหัสไปรษณีย์,ชื่อไปรษณีย์,เขต,วันที่จัดส่ง,รหัสผู้ขาย,รหัสเนื้อหา,ชื่อผู้ใช้,ชื่อเจ้าหน้าที่,เบอร์โทรศัพท์,ภาพถ่าย';
@@ -42,8 +42,8 @@ test('counts per office: quotes, commas and line breaks inside names, CRLF, lost
   for (const nl of ['\n', '\r\n']) {
     const r = countPhotos(bytes(rows, nl));
     assert.equal(r.rows, 6); assert.equal(r.unknown, 2);
-    assert.deepEqual(r.offices, [['50000', 'เชียงใหม่', 2, 1], ['50110', 'ฝาง', 3, 1], ['00174', 'x', 1, 0]]);
-    assert.deepEqual(r.items, [['50000', 'TESTCODE1', 'ก, "ข"\nค', '081-000-0000'], ['50110', 'TESTCODE1', 'สมมติ ทดสอบ', '081-000-0000']]);
+    assert.deepEqual(r.offices, [['50000', 'เชียงใหม่', 2, 1, 0], ['50110', 'ฝาง', 3, 1, 0], ['00174', 'x', 1, 0, 1]]);
+    assert.deepEqual(r.items, [['50000', 'TESTCODE1', 'ก, "ข"\nค', '081-000-0000', 0], ['50110', 'TESTCODE1', 'สมมติ ทดสอบ', '081-000-0000', 0], ['00174', 'TESTCODE1', 'สมมติ ทดสอบ', '081-000-0000', 1]]);
   }
   assert.equal(countPhotos(bytes([])).rows, 0);
   assert.throws(() => countPhotos(new TextEncoder().encode('a,b\n1,2\n')), /รูปแบบรายงาน/);
@@ -95,7 +95,7 @@ test('rounds: totals must fit, old and future days, wrong input, refused token',
   assert.equal(rounds.length, 1); assert.equal(rounds[0].complete, true);
   const all = countRound(rounds[0], vendors);
   assert.deepEqual([all.parcels, all.nophoto, all.offices.length], [3, 2, 2]);
-  assert.deepEqual([all.offices[0].code, [...all.offices[0].by].sort().join()], ['50000', 'Lazada 1,Shopee 1']);
+  assert.deepEqual([all.offices[0].code, [...all.offices[0].by.map(b => `${b.vendor} ${b.nophoto}`)].sort().join()], ['50000', 'Lazada 1,Shopee 1']);
   reports['89759'].total = 9;
   assert.match((await read('89759')).data.error, /ไม่ตรงกับยอด/);
   for (const r of [await read('77', addDays(today, 1)), await read('77', addDays(today, -91)), await read('1'), await read('77', today, '2026-01-01T00:00'), await call('photo?date=x')]) assert.equal(r.status, 400);
@@ -180,4 +180,23 @@ test('clean-up: past days keep their newest complete round, old days go, other d
   for (const bad of [{}, { date: 'x' }, { date: today, roundAt: '%' }]) assert.equal((await call('photo/delete', bad)).status, 400);
   assert.deepEqual(rounds(), [edge + 'T21:05', rest + 'T12:05', today + 'T13:05']); assert.deepEqual(items(), rounds());
   assert.equal(raw.prepare('SELECT COUNT(*) n FROM report_uploads').get().n, 1);
+});
+
+test('Waiting: kept apart from NoPhoto, listed after it; a round from before Waiting was kept is known', async () => {
+  standIn();
+  const { env, call } = await site(), at = nowAt();
+  await call('photo/token', { token: token(20) });
+  reports['77'] = [row('50000', 'เชียงใหม่', 'Waiting', 'รอหนึ่ง'), row('50000', 'เชียงใหม่', '"waiting"', 'รอสอง'), row('51000', 'ลำพูน', 'NoPhoto', 'ไม่ถ่าย'), row('51000', 'ลำพูน', 'Waiting', 'รอสาม'), row('51000', 'ลำพูน', 'Completed', 'ถ่ายแล้ว')];
+  for (const v of VENDORS) assert.equal((await call('photo/fetch', { date: today, vendor: v.id, roundAt: at })).status, 200);
+  let d = (await call('photo?date=' + today)).data;
+  const c = countRound(d.rounds[0], d.vendors);
+  assert.deepEqual([c.parcels, c.nophoto, c.waiting, hasWaiting(d.rounds[0])], [5, 1, 3, true]);
+  assert.deepEqual(c.offices.map(o => [o.code, o.nophoto, o.waiting]), [['51000', 1, 1], ['50000', 0, 2]]);
+  assert.deepEqual(listItems(d.rounds[0], d.vendors).map(i => [i.state, i.code, i.officer]), [['nophoto', '51000', 'ไม่ถ่าย'], ['waiting', '50000', 'รอสอง'], ['waiting', '50000', 'รอหนึ่ง'], ['waiting', '51000', 'รอสาม']]);
+  assert.ok(!JSON.stringify(d).includes('ถ่ายแล้ว') && !/รอหนึ่ง|TESTCODE1/.test(JSON.stringify(env.DB.raw.prepare('SELECT * FROM photo_items').all())));
+  env.DB.raw.prepare("UPDATE photo_rounds SET offices_json = '[[\"50000\",\"เชียงใหม่\",4,1]]' WHERE vendor = '77'").run();
+  d = (await call('photo?date=' + today)).data;
+  assert.equal(hasWaiting(d.rounds[0]), false); assert.equal(countRound(d.rounds[0], d.vendors).nophoto, 1);
+  await call('photo/delete', { date: today });
+  assert.equal(env.DB.raw.prepare('SELECT COUNT(*) n FROM photo_items').get().n, 0);
 });
