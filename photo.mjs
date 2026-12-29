@@ -8,7 +8,8 @@ export const PHOTO_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS photo_items (report_date TEXT NOT NULL, round_at TEXT NOT NULL, vendor TEXT NOT NULL, items TEXT NOT NULL, PRIMARY KEY(report_date, round_at, vendor))`
 ];
 export const VENDORS = [['89759', 'Shopee'], ['204618', 'Shopee (4PL)'], ['77', 'Lazada'], ['191226', 'TikTok 191226'], ['191227', 'TikTok 191227'], ['191228', 'TikTok 191228']].map(([id, label]) => ({ id, label }));
-const KEEP_DAYS = 90, WARN_MS = 3 * 86400e3, ASK_MS = 45e3;
+const FETCH_DAYS = 90, KEEP_DAYS = 30, // how far back a day can be read, and how long it stays stored (it can be read again)
+  WARN_MS = 3 * 86400e3, ASK_MS = 45e3;
 
 /** A message that is safe to show. */
 class PhotoError extends Error { constructor(text, status = 400) { super(text); this.status = status; } }
@@ -178,6 +179,28 @@ async function readVendor(env, { date, vendor, roundAt, auto = false }) {
   throw new PhotoError('จำนวนที่ดึงได้ไม่ตรงกับยอดของ ePOD จึงยังไม่บันทึก กรุณาลองใหม่', 502);
 }
 
+/* ---------- clean-up ---------- */
+/** Removes days that are too old and, for days that are over, every round that a later complete round replaced. */
+async function cleanUp(env, today) {
+  await env.DB.batch([
+    ...['photo_rounds', 'photo_items'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE report_date < ?`).bind(addDays(today, -KEEP_DAYS))),
+    env.DB.prepare('DELETE FROM photo_rounds WHERE report_date < ?1 AND EXISTS (SELECT 1 FROM photo_rounds n WHERE n.report_date = photo_rounds.report_date AND n.round_at > photo_rounds.round_at GROUP BY n.round_at HAVING COUNT(*) = ?2)').bind(today, VENDORS.length),
+    env.DB.prepare('DELETE FROM photo_items WHERE NOT EXISTS (SELECT 1 FROM photo_rounds r WHERE r.report_date = photo_items.report_date AND r.round_at = photo_items.round_at)')
+  ]);
+}
+async function readStored(env) {
+  const size = c => `COALESCE(SUM(LENGTH(CAST(${c} AS BLOB))), 0)`;
+  const r = await env.DB.prepare(`SELECT COUNT(DISTINCT report_date) days, COUNT(DISTINCT round_at || report_date) rounds, ${size('offices_json')} + (SELECT ${size('items')} FROM photo_items) bytes FROM photo_rounds`).first();
+  return { ...r, keepDays: KEEP_DAYS };
+}
+/** One round of a day, or the whole day when no round is given. */
+async function deletePhotos(env, date, roundAt) {
+  const where = 'report_date = ?1 AND (?2 IS NULL OR round_at = ?2)', at = roundAt ?? null;
+  const [{ n }] = (await env.DB.prepare(`SELECT COUNT(DISTINCT round_at) n FROM photo_rounds WHERE ${where}`).bind(date, at).all()).results;
+  await env.DB.batch(['photo_items', 'photo_rounds'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE ${where}`).bind(date, at)));
+  return n;
+}
+
 /* ---------- API ---------- */
 /** The day's rounds, oldest first. All offices for the newest complete round; the others carry only offices without photos.
  *  items of a part: its parcels without a photo; null = that round was read before they were kept. */
@@ -197,7 +220,7 @@ async function readPhotos(env, date) {
   }
   let auto = null;
   try { auto = JSON.parse(await readSetting(env, 'photo_auto')); } catch { /* no timed round yet */ }
-  return { date, vendors: VENDORS, token: await tokenStatus(env), auto, rounds: list };
+  return { date, vendors: VENDORS, token: await tokenStatus(env), auto, stored: await readStored(env), rounds: list };
 }
 /** The caller has checked that an admin is signed in. */
 export async function photoRoute(request, env, url, json) {
@@ -208,7 +231,7 @@ export async function photoRoute(request, env, url, json) {
       if (!isDate(date)) throw new PhotoError('วันที่ไม่ถูกต้อง');
       return json(await readPhotos(env, date));
     }
-    if (!post || !['/token', '/fetch'].includes(p)) return json({ error: 'ไม่พบ API' }, 404);
+    if (!post || !['/token', '/fetch', '/delete'].includes(p)) return json({ error: 'ไม่พบ API' }, 404);
     if (Number(request.headers.get('Content-Length')) > 10000) throw new PhotoError('ข้อมูลเกินขนาดที่กำหนด', 413);
     let input;
     try { input = await request.json(); } catch { /* checked next */ }
@@ -222,7 +245,11 @@ export async function photoRoute(request, env, url, json) {
       return json({ ok: true, token: await tokenStatus(env) });
     }
     const { date, vendor, roundAt } = input, now = bangkokNow();
-    if (!isDate(date) || date > now.date || date < addDays(now.date, -KEEP_DAYS)) throw new PhotoError(`ดึงได้เฉพาะวันนี้และย้อนหลังไม่เกิน ${KEEP_DAYS} วัน`);
+    if (p === '/delete') {
+      if (!isDate(date) || (roundAt != null && !isDateTime(roundAt))) throw new PhotoError('วันที่หรือรอบไม่ถูกต้อง');
+      return json({ ok: true, deleted: await deletePhotos(env, date, roundAt) });
+    }
+    if (!isDate(date) || date > now.date || date < addDays(now.date, -FETCH_DAYS)) throw new PhotoError(`ดึงได้เฉพาะวันนี้และย้อนหลังไม่เกิน ${FETCH_DAYS} วัน`);
     if (!VENDORS.some(v => v.id === vendor)) throw new PhotoError('ไม่รู้จักผู้ขายนี้');
     if (!isDateTime(roundAt) || Math.abs(Date.parse(roundAt + ':00+07:00') - Date.now()) > 15 * 60e3) throw new PhotoError('เวลาของรอบไม่ถูกต้อง กรุณาตรวจนาฬิกาของเครื่องนี้');
     return json({ ok: true, ...await readVendor(env, { date, vendor, roundAt }) });
@@ -238,6 +265,7 @@ const STEPS = [['89759'], ['191227'], ['204618', '77'], ['191226', '191228']];
 export async function photoTick(env, time) {
   const now = bangkokNow(new Date(time)), minute = Number(now.time.slice(3)), step = Math.floor((minute - 5) / 2);
   if (step < 0 || step > STEPS.length) return;
+  if (step === STEPS.length) await cleanUp(env, now.date);
   if (await readSetting(env, 'photo_token') === '') return; // not in use yet
   const roundAt = `${now.date}T${now.time.slice(0, 2)}:05`, have = async () => new Set((await env.DB.prepare('SELECT vendor FROM photo_rounds WHERE report_date = ? AND round_at = ?').bind(now.date, roundAt).all()).results.map(r => r.vendor));
   const done = await have(), todo = (STEPS[step] || VENDORS.map(v => v.id)).filter(v => !done.has(v));
@@ -248,5 +276,4 @@ export async function photoTick(env, time) {
   }
   if (step < STEPS.length) return;
   await writeSetting(env, 'photo_auto', JSON.stringify({ at: roundAt, ok: (await have()).size === VENDORS.length, error }));
-  await env.DB.batch(['photo_rounds', 'photo_items'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE report_date < ?`).bind(addDays(now.date, -KEEP_DAYS))));
 }

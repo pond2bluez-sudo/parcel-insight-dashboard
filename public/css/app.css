@@ -1005,3 +1005,4 @@ html:not([data-theme="dark"]) { color-scheme: light; }
   .itemtable td[data-l]::before { content: attr(data-l); flex: 0 0 9.5em; color: var(--muted); font-weight: 700; font-size: calc(11.5px * var(--fs)); text-align: left; } .itemtable td.emptycell { justify-content: center; } .itemtable .copybtn { padding: 8px; margin: -8px 0; }
 }
 @media print { .copybtn { display: none; } }
+.copybtn.drop:hover { color: var(--up); background: none; } .copybtn:disabled { opacity: .4; cursor: default; } .photostored { padding: 10px 18px 14px; margin: 0; }

@@ -61,7 +61,7 @@ test('token forms', () => {
 test('everything needs a sign-in, and nothing is asked of ParcelFlow without it', async () => {
   standIn();
   const { call } = await site(false);
-  for (const r of [await call('photo?date=' + today), await call('photo/token', { token: token(5) }), await call('photo/fetch', { date: today, vendor: '77', roundAt: nowAt() })]) assert.equal(r.status, 401);
+  for (const r of [await call('photo?date=' + today), await call('photo/token', { token: token(5) }), await call('photo/fetch', { date: today, vendor: '77', roundAt: nowAt() }), await call('photo/delete', { date: today })]) assert.equal(r.status, 401);
   assert.equal(asked.length, 0);
 });
 
@@ -152,4 +152,32 @@ test('timed round: five short runs, the last one reads what is missing; nothing 
   assert.deepEqual([...new Set(asked.map(a => a.vendor))], ['191227']);
   const d = (await call('photo?date=' + today)).data;
   assert.deepEqual([d.rounds.length, d.rounds[0].at, d.rounds[0].auto, d.rounds[0].complete, d.auto.ok], [1, `${today}T13:05`, true, true, true]);
+});
+
+test('clean-up: past days keep their newest complete round, old days go, other data stays; delete by hand', async () => {
+  standIn();
+  const { env, call } = await site(), raw = env.DB.raw;
+  await call('photo?date=' + today); // makes the tables
+  const add = (date, time, vendors, items = '') => vendors.forEach(v => {
+    raw.prepare('INSERT INTO photo_rounds (report_date, round_at, vendor, rows, total, offices_json, read_at) VALUES (?, ?, ?, 1, 1, ?, ?)').run(date, `${date}T${time}`, v.id, '[["50000","x",1,0]]', '');
+    raw.prepare('INSERT INTO photo_items VALUES (?, ?, ?, ?)').run(date, `${date}T${time}`, v.id, items);
+  });
+  const past = addDays(today, -1), old = addDays(today, -31), edge = addDays(today, -30), rest = addDays(today, -2);
+  add(past, '12:05', VENDORS); add(past, '20:05', VENDORS); add(past, '21:05', VENDORS.slice(0, 3)); // the last one is not complete
+  add(rest, '12:05', VENDORS.slice(0, 2)); add(old, '21:05', VENDORS); add(edge, '21:05', VENDORS); add(today, '12:05', VENDORS); add(today, '13:05', VENDORS);
+  raw.prepare("INSERT INTO report_uploads (category, aging_group, report_date, data_at, uploaded_at, file_name, count_mode, total_qty, total_amount, row_count, office_count, warnings_json, offices_json) VALUES ('cod', '', ?, ?, '', '', 'rows', 1, 1, 1, 1, '[]', '[]')").run(old, old + 'T10:00');
+  const rounds = () => raw.prepare('SELECT DISTINCT round_at r FROM photo_rounds ORDER BY 1').all().map(x => x.r), items = () => raw.prepare('SELECT DISTINCT round_at r FROM photo_items ORDER BY 1').all().map(x => x.r);
+  await worker.scheduled({ scheduledTime: Date.parse(`${today}T13:11:00+07:00`) }, env);
+  assert.equal(rounds().length, 8); // only the last run of a round cleans up
+  await worker.scheduled({ scheduledTime: Date.parse(`${today}T13:13:00+07:00`) }, env);
+  const left = [edge + 'T21:05', rest + 'T12:05', past + 'T20:05', past + 'T21:05', today + 'T12:05', today + 'T13:05'];
+  assert.deepEqual(rounds(), left); assert.deepEqual(items(), left);
+  const s = (await call('photo?date=' + today)).data.stored;
+  assert.deepEqual([s.days, s.rounds, s.keepDays, s.bytes > 0], [4, 6, 30, true]);
+  assert.equal((await call('photo/delete', { date: today, roundAt: today + 'T12:05' })).data.deleted, 1);
+  assert.equal((await call('photo/delete', { date: past })).data.deleted, 2);
+  assert.equal((await call('photo/delete', { date: past })).data.deleted, 0);
+  for (const bad of [{}, { date: 'x' }, { date: today, roundAt: '%' }]) assert.equal((await call('photo/delete', bad)).status, 400);
+  assert.deepEqual(rounds(), [edge + 'T21:05', rest + 'T12:05', today + 'T13:05']); assert.deepEqual(items(), rounds());
+  assert.equal(raw.prepare('SELECT COUNT(*) n FROM report_uploads').get().n, 1);
 });

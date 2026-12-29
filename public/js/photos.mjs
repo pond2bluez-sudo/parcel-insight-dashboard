@@ -109,9 +109,12 @@ export function initPhotos({ api, toast, csvDownload, pagerHtml, every, signedOu
     const rows = (data?.rounds || []).map(r => {
       const c = countRound(r, data.vendors), diff = r.complete && before != null ? c.nophoto - before : null;
       if (r.complete) before = c.nophoto;
-      return `<tr><td class="strong">${esc(timeLabel(r.at, view.date))} น.</td><td class="num qty">${r.complete ? fmtInt(c.nophoto) : '—'}</td><td class="num">${chip(diff)}</td><td class="num">${r.complete ? fmtInt(c.offices.filter(o => o.nophoto).length) : '—'}</td><td>${r.auto ? 'อัตโนมัติ' : 'กดดึงเอง'}</td><td>${r.complete ? '<span class="pill down">ครบ</span>' : `<span class="pill warn">ได้ ${r.parts.length} จาก ${data.vendors.length} ผู้ขาย</span>`}</td></tr>`;
+      return `<tr><td class="strong">${esc(timeLabel(r.at, view.date))} น.</td><td class="num qty">${r.complete ? fmtInt(c.nophoto) : '—'}</td><td class="num">${chip(diff)}</td><td class="num">${r.complete ? fmtInt(c.offices.filter(o => o.nophoto).length) : '—'}</td><td>${r.auto ? 'อัตโนมัติ' : 'กดดึงเอง'}</td><td>${r.complete ? '<span class="pill down">ครบ</span>' : `<span class="pill warn">ได้ ${r.parts.length} จาก ${data.vendors.length} ผู้ขาย</span>`}</td><td class="num"><button type="button" class="copybtn drop" data-drop="${esc(r.at)}" title="ลบรอบนี้" aria-label="ลบรอบ ${esc(timeLabel(r.at, view.date))} น."${view.busy ? ' disabled' : ''}>${ic('trash')}</button></td></tr>`;
     });
-    $('photoRounds').innerHTML = '<thead><tr><th>เวลา</th><th class="num">ไม่ได้ถ่ายภาพ (ชิ้น)</th><th class="num">เทียบรอบก่อน</th><th class="num">ที่ทำการ</th><th>ที่มา</th><th>ผลการดึง</th></tr></thead><tbody>' + (rows.reverse().join('') || '<tr><td class="emptycell" colspan="6">ยังไม่มีรอบของวันที่เลือก</td></tr>') + '</tbody>';
+    $('photoRounds').innerHTML = '<thead><tr><th>เวลา</th><th class="num">ไม่ได้ถ่ายภาพ (ชิ้น)</th><th class="num">เทียบรอบก่อน</th><th class="num">ที่ทำการ</th><th>ที่มา</th><th>ผลการดึง</th><th></th></tr></thead><tbody>' + (rows.reverse().join('') || '<tr><td class="emptycell" colspan="7">ยังไม่มีรอบของวันที่เลือก</td></tr>') + '</tbody>';
+    const s = data?.stored;
+    $('photoStored').textContent = s ? `เก็บไว้ ${fmtInt(s.days)} วัน ${fmtInt(s.rounds)} รอบ ใช้พื้นที่ ${s.bytes < 1048576 ? fmtInt(Math.ceil(s.bytes / 1024)) + ' KB' : (s.bytes / 1048576).toFixed(1) + ' MB'} · วันที่ผ่านไปแล้วเก็บเฉพาะรอบล่าสุดที่ครบ และลบเองเมื่อเกิน ${s.keepDays} วัน` : '';
+    $('photoDropDay').disabled = !!view.busy || !data?.rounds.length;
   }
   function drawToken() {
     const t = view.data?.token, [cls, word] = TOKEN[t?.state] || ['none', '—'];
@@ -153,6 +156,18 @@ export function initPhotos({ api, toast, csvDownload, pagerHtml, every, signedOu
     if (failed.length) { view.error = (view.date === date ? '' : `วันที่ ${thaiDate(date, true)} · `) + 'ดึงไม่ครบ ' + failed.join(' · '); draw(); } else toast('ดึงข้อมูลจาก ParcelFlow ครบแล้ว');
   }
 
+  /** Deletes one round, or the whole shown day. The day is not read again by itself during this visit. */
+  async function drop(roundAt) {
+    const date = view.date, what = roundAt ? `รอบ ${timeLabel(roundAt, date)} น. ของวันที่ ${thaiDate(date, true)}` : `ทุกรอบของวันที่ ${thaiDate(date, true)}`;
+    if (view.busy || !confirm(`ลบข้อมูล ParcelFlow ${what}?\nลบแล้วกู้คืนรอบนั้นไม่ได้ แต่ดึงข้อมูลปัจจุบันจาก ePOD ใหม่ได้ ข้อมูล COD / Return / Shopee / TikTok ไม่เปลี่ยน`)) return;
+    try {
+      const r = await api('photo/delete', { method: 'POST', body: JSON.stringify({ date, ...(roundAt ? { roundAt } : {}) }) });
+      view.tried.add(date); toast(`ลบแล้ว ${fmtInt(r.deleted)} รอบ`);
+    } catch (e) { if (e.status === 401) return signedOut(); toast('ลบไม่สำเร็จ: ' + e.message); }
+    if (view.date === date) await load();
+  }
+  $('photoRounds').onclick = e => { const b = e.target.closest('[data-drop]'); if (b && !b.disabled) drop(b.dataset.drop); };
+  $('photoDropDay').onclick = () => drop();
   $('photoRun').onclick = fetchNow;
   $('photoSearch').oninput = () => { view.page = 1; drawOffices(); };
   $('photoTabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { view.tab = b.dataset.tab; view.page = 1; drawOffices(); } };
@@ -203,7 +218,7 @@ export function initPhotos({ api, toast, csvDownload, pagerHtml, every, signedOu
     clear() {
       Object.assign(view, { date: '', data: null, error: '', busy: '' }); view.run++; view.tried.clear();
       ['photoTiles', 'photoTable', 'photoPager', 'photoRounds', 'photoTokenState', 'photoAlert', 'photoTabs'].forEach(id => { $(id).innerHTML = ''; });
-      $('photoToken').value = $('photoTokenSay').textContent = $('photoSub').textContent = '';
+      $('photoToken').value = $('photoTokenSay').textContent = $('photoSub').textContent = $('photoStored').textContent = '';
     }
   };
   return page;
