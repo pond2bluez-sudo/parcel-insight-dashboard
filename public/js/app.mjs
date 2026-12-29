@@ -8,7 +8,7 @@ import { renderBreakdown, initBreakdown } from './breakdown.mjs';
 import { ic, brandIc, ownerTag, hydrateIcons } from './icons.mjs';
 import { AREA, officeName, parentOf, setAreaOffices } from './offices.mjs';
 import { drawArea, initArea } from './area.mjs';
-import { initTheme, initFontSize, initNav, initPrint, isDark, notice, warn } from './theme.mjs';
+import { initTheme, initFontSize, initNav, initNavGroups, initPrint, isDark, notice, warn } from './theme.mjs';
 import { initCapture } from './capture.mjs';
 import { basisGap, checkFile, duplicatePairs } from './checks.mjs';
 import { renderShippers, renderSlots, initShippers } from './shippers.mjs';
@@ -143,6 +143,7 @@ function renderFrame() {
   document.querySelectorAll('#areaSwitch [data-area]').forEach(b => b.classList.toggle('active', b.dataset.area === state.area && !settings));
   ['areaNav', 'areaGear'].forEach(id => $(id).classList.toggle('hidden', !state.admin));
   document.querySelectorAll('[data-admin]').forEach(b => b.classList.toggle('hidden', !state.admin));
+  paintGroups?.();
   document.querySelector('.main').classList.toggle('settings', settings);
   document.querySelector('.main').classList.toggle('photos', inPhotos());
   document.querySelectorAll('.photocard').forEach(c => c.classList.toggle('hidden', !inPhotos()));
@@ -975,7 +976,7 @@ function initUpload() {
 }
 
 /* ---------- offices of ปจ.เชียงใหม่ ---------- */
-let areaPage, photoPage, capture;
+let areaPage, photoPage, capture, paintGroups;
 const recount = () => { splits = new WeakMap(); areaCuts = new WeakMap(); render(); };
 /** The offices an admin added, renamed or left out. Without an answer the menus use the official lists alone, and the admin is told. */
 async function loadArea() {
@@ -993,6 +994,7 @@ function init() {
   themeLabel();
   $('themeBtn').onclick = toggleTheme;
   initFontSize({ minus: $('fsMinus'), plus: $('fsPlus'), label: $('fsLabel') }, () => render());
+  paintGroups = initNavGroups($('sidebar'));
   initNav({ side: $('sidebar'), button: $('navToggle'), scrim: $('navScrim') }, () => render());
   initPrint(() => render());
   initBreakdown(csvDownload);

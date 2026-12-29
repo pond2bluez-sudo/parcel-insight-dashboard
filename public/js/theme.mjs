@@ -50,6 +50,29 @@ export function initFontSize({ minus, plus, label }, onChange) {
 }
 // Side menu: full, or icons only. On a wide screen the choice is kept; on a narrow one the full menu lies over the page until it is used.
 const NAV_KEY = 'qms-nav';
+const GROUP_KEY = 'qms-navgroups';
+/** Groups of the side menu that fold by their heading; the choice is kept in this browser.
+ *  Returns a function to call when another menu was chosen: a folded group names the menu that is open inside it. */
+export function initNavGroups(side) {
+  const heads = [...side.querySelectorAll('[data-group]')], listOf = h => document.getElementById(h.getAttribute('aria-controls'));
+  let folded = [];
+  try { const v = JSON.parse(localStorage.getItem(GROUP_KEY)); if (Array.isArray(v)) folded = v; } catch { /* nothing kept: all open */ }
+  const paint = () => heads.forEach(h => {
+    const shut = folded.includes(h.dataset.group), list = listOf(h), name = h.querySelector('.groupname').firstChild.textContent, open = list.querySelector('.nav.active');
+    h.setAttribute('aria-expanded', String(!shut)); h.title = (shut ? 'ขยาย' : 'ย่อ') + name;
+    h.classList.toggle('holds', shut && !!open);
+    h.querySelector('small').textContent = shut && open ? 'กำลังดู: ' + open.lastElementChild.textContent : '';
+    list.classList.toggle('hidden', shut);
+  });
+  heads.forEach(h => h.addEventListener('click', () => {
+    const id = h.dataset.group;
+    folded = folded.includes(id) ? folded.filter(x => x !== id) : [...folded, id];
+    try { localStorage.setItem(GROUP_KEY, JSON.stringify(folded)); } catch { /* still applies for this visit */ }
+    paint();
+  }));
+  paint();
+  return paint;
+}
 export function initNav({ side, button, scrim }, onWidth) {
   const narrow = window.matchMedia('(max-width: 1080px)');
   const start = () => { if (narrow.matches) return 'mini'; try { return localStorage.getItem(NAV_KEY) === 'mini' ? 'mini' : 'full'; } catch { return 'full'; } };

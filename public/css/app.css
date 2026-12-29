@@ -1027,3 +1027,16 @@ html:not([data-fs="lg"], [data-fs="xl"], [data-fs="xxl"]) :is(.bdbox .bl, .bdbox
 @media (max-width: 720px) { .bdboxes.n5 { grid-template-columns: repeat(6, minmax(0, 1fr)); } .bdboxes.n5 > .bdbox { grid-column: span 2; } .bdboxes.n5 > .bdbox:nth-child(n+4) { grid-column: span 3; } html:not([data-fs="lg"], [data-fs="xl"], [data-fs="xxl"]) .bdbox .okbadge { white-space: normal; border-radius: 9px; text-align: center; } }
 @media print { .bdgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-height: 861px) and (max-height: 960px) { .sidescroll .nav { padding-block: 7px; } .sideinfo p:not(.copy) { display: none; } } /* all admin menus without scrolling on a 900 px screen */
+
+/* side menu in two groups that fold by their heading */
+.brand { flex: none; overflow: visible; } /* the name is never cut on a low screen: the menus scroll instead */
+.brandname, .brandsub { overflow-wrap: anywhere; } .brandsub { text-wrap: balance; }
+button.sidetitle { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 36px; padding: 7px 10px 7px 12px; margin-bottom: 6px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, .07); color: #dbe3f7; font-family: inherit; text-align: left; cursor: pointer; }
+button.sidetitle:hover { background: rgba(255, 255, 255, .13); color: #fff; } button.sidetitle:focus-visible { outline: 3px solid var(--gold); outline-offset: -3px; }
+button.sidetitle svg { flex: none; width: 16px; height: 16px; } button.sidetitle[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.groupname { min-width: 0; } .groupname small { display: block; margin-top: 2px; font-size: calc(11px * var(--fsn)); font-weight: 600; color: #ffb4ae; } .groupname small:empty { display: none; }
+button.sidetitle.holds { background: linear-gradient(90deg, rgba(226, 35, 26, .55), rgba(29, 78, 216, .3)); color: #fff; } button.sidetitle.holds small { color: #fff; }
+.sidescroll .navlist + button.sidetitle { margin-top: 14px; } .sidescroll .navlist.hidden + button.sidetitle { margin-top: 6px; }
+[data-nav="mini"] button.sidetitle { display: flex; flex-direction: column; justify-content: center; gap: 0; padding: 5px 0; min-height: 40px; } [data-nav="mini"] button.sidetitle .groupname { display: none; } [data-nav="mini"] button.sidetitle::after { order: -1; }
+@media (max-height: 760px) { [data-nav="full"] .sideinfo { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 0 10px; } [data-nav="full"] .sideinfo p { grid-column: 1 / -1; } .clocklabel { display: none; } }
+@media (prefers-reduced-motion: no-preference) { button.sidetitle svg { transition: transform .2s ease; } }
