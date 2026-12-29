@@ -245,16 +245,17 @@
       <div class="setalert hidden" id="photoAlert" role="alert"></div>
       <div class="osum" id="photoTiles"></div>
     </section>
-    <section class="card hidden photocard" aria-label="รายการที่ไม่ได้ถ่ายภาพและรอภาพ">
+    <section class="card hidden photocard" id="photoList" aria-label="รายการที่ไม่ได้ถ่ายภาพและรอภาพ">
       <div class="tablehead">
         <div class="withic"><span class="hic navy" data-ic="box"></span><h2>รายการที่ไม่ได้ถ่ายภาพและรอภาพ</h2><p class="sub">ไม่ได้ถ่ายภาพขึ้นก่อน แล้วเรียงที่ทำการที่พบมากที่สุด</p></div>
         <div class="tools"><input class="search" id="photoSearch" placeholder="ค้นหาบาร์โค้ด ที่ทำการ ชื่อ เบอร์โทร…" aria-label="ค้นหาในข้อมูล ParcelFlow"><button class="btn ghost" id="photoCopy" type="button">คัดลอกรายการ</button><button class="btn ghost" id="photoCsv" type="button">CSV</button></div>
       </div>
       <div class="areatabs phototabs"><div class="segmented" id="photoState" role="group" aria-label="สถานะภาพ"></div><div class="segmented" id="photoTabs" role="group" aria-label="รูปแบบรายการ"></div></div>
+      <p class="capnote onlycap" id="photoShown"></p>
       <div class="scroll pagedscroll"><table class="table" id="photoTable"></table></div>
       <div class="pager" id="photoPager"></div>
     </section>
-    <section class="card hidden photocard" aria-label="รอบการดึงข้อมูล ParcelFlow">
+    <section class="card hidden photocard" id="photoHistory" aria-label="รอบการดึงข้อมูล ParcelFlow">
       <div class="tablehead"><div class="withic"><span class="hic blue" data-ic="clock"></span><h2>แต่ละรอบของวันที่เลือก</h2><p class="sub">ดึงเองทุกชั่วโมง 12:05–21:05 น. แยกจากบอท Telegram</p></div><div class="tools"><button class="btn danger" id="photoDropDay" type="button" disabled>ลบข้อมูลวันที่เลือก</button></div></div>
       <div class="scroll"><table class="table" id="photoRounds"></table></div>
       <p class="sub photostored" id="photoStored"></p>

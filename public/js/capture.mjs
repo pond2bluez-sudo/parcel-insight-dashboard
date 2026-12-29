@@ -2,8 +2,11 @@
 // The section is copied into an off-screen frame with the page's own CSS and fonts, then drawn through an
 // SVG image. Everything happens in the browser: no report data is sent anywhere.
 const $ = id => document.getElementById(id);
-const SHEET = { movement: 1080, 'cm:movement': 1080 }; // menus drawn at one fixed width, so that the text in the image is equally large from any screen
-const SKIP = '.topactions, .toolbar, .uploadbox, .tools, .topgroups, .pager, .hidden, script';
+const SHEET = { movement: 1080, 'cm:movement': 1080, photo: 1080 }; // menus drawn at one fixed width, so that the text in the image is equally large from any screen
+const SKIP = '.topactions, .toolbar, .uploadbox, .tools, .topgroups, .phototabs, .photostored, .copybtn, [data-drop], .lock, .pager, .hidden, script';
+
+/** Parts with a paged table, and the tick that writes it out in full. */
+const PAGED = { officeCard: 'แสดงครบทุกที่ทำการ (ไม่ใช่เฉพาะหน้าที่เปิดอยู่)', photoList: 'แสดงครบทุกรายการ (ไม่ใช่เฉพาะหน้าที่เปิดอยู่)' };
 
 let assets; // css + fonts, loaded once
 const dataUrl = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
@@ -83,7 +86,7 @@ function copyPage({ head, skip = new Set(), every = false, allRows = () => {}, s
           if (half < cols) copy.style.gridTemplateColumns = `repeat(${Math.max(1, half)}, minmax(0, 1fr))`;
         }
       }
-      const paged = copy.querySelector('#officePager .sub')?.textContent; // which rows of the paged office table are shown
+      const paged = copy.querySelector(':is(#officePager, #photoPager) .sub')?.textContent; // which rows of the paged table are shown
       copy.querySelectorAll(SKIP).forEach(x => x.remove());
       if (!el.matches('.bdgrid, .grid2')) copy.classList.add('fullrows'); // a picture cannot scroll: tables are written out in full
       if (paged) { const note = document.createElement('p'); note.className = 'capnote'; note.textContent = paged; copy.append(note); }
@@ -137,15 +140,16 @@ async function toPng(parts) {
 const STORE = 'qms-capture-skip'; // parts the viewer left out last time, per menu
 const loadSkips = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } };
 
-/** menus: { key: label }; showMenu(key, fn): runs fn with that menu on screen, then puts the user's own view back. */
-export function initCapture({ menus, current, showMenu, info, toast, allRows }) {
+/** menus(): { key: label }, those the viewer may see; prepare(key): a promise when that menu's figures must be read first; showMenu(key, fn): runs fn with that menu on screen, then puts the user's own view back. */
+export function initCapture({ menus: menuList, current, showMenu, prepare, info, toast, allRows }) {
   const back = $('capBack'), box = $('capPreview'), menuBox = $('capMenus'), partBox = $('capParts');
-  let results = [], urls = [], drawn = new Map(), lists = new Map(), joined = false, run = 0, timer;
+  let menus = {}, results = [], urls = [], drawn = new Map(), lists = new Map(), joined = false, run = 0, timer;
+  const ready = new Map(); // menu → its figures being read, once per opening of the dialog
   let skips = {}; // menu → Set of parts left out
   const everyRow = new Set(); // menus whose office table is written out in full
   const picked = () => [...menuBox.querySelectorAll('input:checked')].map(i => i.value);
   const skipOf = k => (skips[k] ||= new Set());
-  const listOf = k => { if (!lists.has(k)) lists.set(k, showMenu(k, () => parts().map(p => ({ key: p.key, name: p.name, office: p.key === 'officeCard', cards: p.cards.map(x => ({ key: x.key, name: x.name })) })))); return lists.get(k); };
+  const listOf = k => { if (!lists.has(k)) lists.set(k, showMenu(k, () => parts().map(p => ({ key: p.key, name: p.name, paged: PAGED[p.key], cards: p.cards.map(x => ({ key: x.key, name: x.name })) })))); return lists.get(k); };
   const ticks = k => listOf(k).flatMap(leaves).map(x => x.key);
   const onOf = k => ticks(k).filter(x => !skipOf(k).has(x));
   const store = () => { try { localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(Object.entries(skips).map(([k, s]) => [k, [...s]])))); } catch { /* private mode: kept for this visit */ } };
@@ -153,7 +157,7 @@ export function initCapture({ menus, current, showMenu, info, toast, allRows }) 
   const saveLabel = n => { $('capSaveText').textContent = n > 1 ? `ดาวน์โหลด ${n} ภาพ` : 'ดาวน์โหลด PNG'; };
   /** One menu with its ticked parts as a drawn page. Pages already drawn are kept while the dialog is open. */
   async function drawMenu(key, css) {
-    const on = onOf(key), every = everyRow.has(key) && on.includes('officeCard'), id = JSON.stringify([key, on, every]);
+    const on = onOf(key), every = everyRow.has(key) && on.some(x => PAGED[x]), id = JSON.stringify([key, on, every]);
     if (drawn.has(id)) return drawn.get(id);
     const { copy, file } = showMenu(key, () => { const i = info(); return { copy: copyPage({ head: i.head, skip: skipOf(key), every, allRows, sheet: SHEET[key] }), file: i.file }; });
     const r = { ...await draw(copy, css), file: file + (on.length < ticks(key).length ? '_selected' : '') + '.png', label: menus[key] };
@@ -217,7 +221,7 @@ export function initCapture({ menus, current, showMenu, info, toast, allRows }) 
       for (const p of listOf(k)) {
         d.append(tick('', p.name, { part: p.key }));
         p.cards.forEach(x => d.append(tick('sub', x.name, { part: x.key })));
-        if (p.office) d.append(tick('sub', 'แสดงครบทุกที่ทำการ (ไม่ใช่เฉพาะหน้าที่เปิดอยู่)', { every: '1' }));
+        if (p.paged) d.append(tick('sub', p.paged, { every: '1' }));
       }
       return d;
     }));
@@ -233,27 +237,35 @@ export function initCapture({ menus, current, showMenu, info, toast, allRows }) 
         p.cards.forEach(x => { d.querySelector(`[data-part="${CSS.escape(x.key)}"]`).checked = !skip.has(x.key); });
       }
       const every = d.querySelector('[data-every]');
-      if (every) { every.checked = everyRow.has(k); every.disabled = skip.has('officeCard'); }
+      if (every) { every.checked = everyRow.has(k); every.disabled = listOf(k).some(p => p.paged && skip.has(p.key)); }
       const count = d.querySelector('.capcount');
       count.textContent = `เลือก ${on} จาก ${all.length} ส่วน`; count.classList.toggle('none', !on);
     }
   }
   /** After the choice of menus changed. */
-  function choose() {
-    const n = picked().length;
+  async function choose() {
+    const n = picked().length, waits = picked().map(k => { if (!ready.has(k)) ready.set(k, prepare(k)); return ready.get(k); }).filter(Boolean);
     $('capJoinField').classList.toggle('hidden', n < 2);
     $('capAll').textContent = n === Object.keys(menus).length ? 'ล้างการเลือก' : 'เลือกทุกเมนู';
+    if (waits.length) {
+      const id = ++run;
+      clearTimeout(timer); clear(); $('capInfo').textContent = ''; box.textContent = 'กำลังโหลดข้อมูล…';
+      await Promise.all(waits);
+      if (id !== run) return; // closed, or another choice was made
+      picked().forEach(k => ready.set(k, null));
+    }
     drawParts(); later();
   }
   const close = () => { run++; clearTimeout(timer); back.classList.remove('open'); box.replaceChildren(); clear(); drawn = new Map(); lists = new Map(); $('capBtn').focus(); };
-  menuBox.innerHTML = Object.entries(menus).map(([k, label]) => `<label class="capmenu"><input type="checkbox" value="${k}"><span>${label}</span></label>`).join('');
   $('capBtn').onclick = () => {
+    menus = menuList(); ready.clear();
+    menuBox.innerHTML = Object.entries(menus).map(([k, label]) => `<label class="capmenu"><input type="checkbox" value="${k}"><span>${label}</span></label>`).join('');
     menuBox.querySelectorAll('input').forEach(i => { i.checked = i.value === current(); });
     drawn = new Map(); lists = new Map(); partBox.replaceChildren();
     skips = Object.fromEntries(Object.entries(loadSkips()).filter(([, s]) => Array.isArray(s)).map(([k, s]) => [k, new Set(s)]));
     back.classList.add('open'); menuBox.querySelector('input:checked')?.focus(); choose();
   };
-  menuBox.addEventListener('change', choose);
+  menuBox.addEventListener('change', () => choose());
   partBox.addEventListener('change', e => {
     const k = e.target.closest('details').dataset.menu, on = e.target.checked, skip = skipOf(k);
     if (e.target.dataset.every) on ? everyRow.add(k) : everyRow.delete(k);
@@ -294,4 +306,5 @@ export function initCapture({ menus, current, showMenu, info, toast, allRows }) 
     try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': results[0].blob })]); toast('คัดลอกภาพแล้ว วางใน LINE, Word หรือ PowerPoint ได้เลย'); }
     catch { toast('เบราว์เซอร์นี้คัดลอกภาพไม่ได้ กรุณาใช้ปุ่มดาวน์โหลด'); }
   };
+  return { close: () => { if (back.classList.contains('open')) close(); } };
 }

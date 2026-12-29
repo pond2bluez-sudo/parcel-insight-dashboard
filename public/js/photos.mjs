@@ -115,6 +115,8 @@ export function initPhotos({ api, toast, csvDownload, pagerHtml, every, signedOu
     $('photoTable').innerHTML = byItem ? itemsTable(page, from) + (page.length ? '' : `<tr><td class="emptycell" colspan="7">${none}</td></tr>`) + '</tbody>' : '<thead><tr><th>รหัส</th><th>ชื่อที่ทำการ</th><th>สังกัด</th><th class="num">ไม่ได้ถ่ายภาพ (ชิ้น)</th><th class="num">รอภาพ (ชิ้น)</th><th class="num">ชิ้นงานทั้งหมด</th><th class="num">%</th><th>ผู้ขายที่พบ</th></tr></thead><tbody>' +
       (page.map(o => `<tr><td class="strong">${esc(o.code)}</td><td>${esc(o.name || '—')}${ownerTag(o.code)}</td><td>${esc(o.province)}</td><td class="num qty${o.nophoto ? ' photohit' : ''}">${fmtInt(o.nophoto)}</td><td class="num">${fmtInt(o.waiting)}</td><td class="num">${fmtInt(o.parcels)}</td><td class="num">${fmtPct(of(o) / o.parcels * 100)}</td><td>${esc(byText(o) || '—')}</td></tr>`).join('') ||
       `<tr><td class="emptycell" colspan="8">${none}</td></tr>`) + '</tbody>';
+    const q = $('photoSearch').value.trim(); // the picture has no buttons: this line says what is listed
+    $('photoShown').textContent = latest() ? `แสดง: ${STATES[view.state].label}${STATES[view.state].code} · ${{ items: 'รายชิ้น', no: 'สรุปรายที่ทำการ', all: 'ทุกที่ทำการ' }[view.tab]}${q ? ` · ค้นหา "${q}"` : ''} · ${fmtInt(rows.length)} รายการ · ข้อมูลเวลา ${timeLabel(latest().at, view.date)} น.` : '';
     $('photoPager').innerHTML = full ? '' : pagerHtml(view.page, pages, from, page.length, rows.length, byItem ? 'ชิ้น' : 'ที่ทำการ');
   }
   function drawRounds() {
@@ -229,11 +231,16 @@ export function initPhotos({ api, toast, csvDownload, pagerHtml, every, signedOu
       const round = latest(), old = !round || !hasWaiting(round) || !listItems(round, view.data.vendors) || Date.now() - stamp(round.at) > (date === bangkokNow().date ? OLD_MS : OLD_PAST_MS); // ePOD still turns Waiting into NoPhoto days later
       if (view.date === date && old && !view.busy && !view.tried.has(date) && usable(view.data?.token)) { view.tried.add(date); fetchNow(); } // once per day and visit
     },
+    /** For a picture made from another menu: the day's newest stored figures, without reading ePOD again. */
+    async peek(date) {
+      if (date !== view.date) Object.assign(view, { data: null, error: '', date, page: 1 });
+      await load();
+    },
     /** Signed out: nothing of this menu stays on the page. */
     clear() {
       Object.assign(view, { date: '', data: null, error: '', busy: '' }); view.run++; view.tried.clear();
-      ['photoTiles', 'photoTable', 'photoPager', 'photoRounds', 'photoTokenState', 'photoAlert', 'photoTabs', 'photoState'].forEach(id => { $(id).innerHTML = ''; });
-      $('photoToken').value = $('photoTokenSay').textContent = $('photoSub').textContent = $('photoStored').textContent = '';
+      ['photoTiles', 'photoTable', 'photoPager', 'photoRounds', 'photoTokenState', 'photoAlert', 'photoTabs', 'photoState', 'photoShown'].forEach(id => { $(id).innerHTML = ''; });
+      $('photoSearch').value = $('photoToken').value = $('photoTokenSay').textContent = $('photoSub').textContent = $('photoStored').textContent = '';
     }
   };
   return page;

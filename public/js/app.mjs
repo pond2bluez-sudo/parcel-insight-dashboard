@@ -662,7 +662,7 @@ async function checkSession() {
   try { state.admin = !!(await api('session')).admin; } catch { state.admin = false; }
   notice.on = state.admin;
   $('adminBtn').textContent = state.admin ? 'ออกจากระบบ' : 'เข้าสู่ระบบผู้ดูแล';
-  if (!state.admin) { photoPage.clear(); if (inSettings()) setCategory('cm:all'); if (inPhotos()) setCategory('all'); }
+  if (!state.admin) { photoPage.clear(); if (before) capture.close(); if (inSettings()) setCategory('cm:all'); if (inPhotos()) setCategory('all'); }
   renderFrame();
   if (!state.admin) { $('autoBody').innerHTML = roundsHtml = autoMain = ''; autoRounds = []; autoKeys = []; roundPage = 1; }
   $('footNote').classList.toggle('hidden', !state.admin);
@@ -975,7 +975,7 @@ function initUpload() {
 }
 
 /* ---------- offices of ปจ.เชียงใหม่ ---------- */
-let areaPage, photoPage;
+let areaPage, photoPage, capture;
 const recount = () => { splits = new WeakMap(); areaCuts = new WeakMap(); render(); };
 /** The offices an admin added, renamed or left out. Without an answer the menus use the official lists alone, and the admin is told. */
 async function loadArea() {
@@ -1046,7 +1046,7 @@ function init() {
   const showMenu = (cat, fn) => {
     if (cat === menuKey()) return fn();
     const { area, category, group, viewAt, customBase, hidden, setPage, officePage } = state, top = window.scrollY;
-    const search = [$('trendSearch'), $('officeSearch')].map(i => [i, i.value]);
+    const search = [$('trendSearch'), $('officeSearch'), $('photoSearch')].map(i => [i, i.value]);
     Object.assign(state, { area: cat.startsWith('cm:') ? 'cm' : '', category: cat.replace('cm:', ''), group: '', viewAt: '', customBase: '', hidden: new Set(), setPage: 1, officePage: 1 });
     search.forEach(([i]) => { i.value = ''; });
     try { render(); return fn(); }
@@ -1056,7 +1056,7 @@ function init() {
       render(); window.scrollTo({ top, behavior: 'instant' });
     }
   };
-  initCapture({ menus: MENUS, current: menuKey, showMenu, toast, allRows: on => { state.officeAll = on; render(); }, info: () => ({ head: reportHead('บันทึกภาพเมื่อ'), file: `QMS_${state.area ? 'chiangmai-' : ''}${state.category === 'all' ? 'overview' : state.category}_${shownDate()}_${bangkokNow().time.replace(':', '')}` }) });
+  capture = initCapture({ menus: () => (state.admin ? { ...MENUS, photo: 'ParcelFlow' } : MENUS), current: menuKey, showMenu, prepare: k => (k === 'photo' && !inPhotos() ? photoPage.peek(state.date) : null), toast, allRows: on => { state.officeAll = on; render(); }, info: () => ({ head: reportHead('บันทึกภาพเมื่อ'), file: `QMS_${state.area ? 'chiangmai-' : ''}${state.category === 'all' ? 'overview' : inPhotos() ? 'parcelflow' : state.category}_${shownDate()}_${bangkokNow().time.replace(':', '')}` }) });
   $('trendCsv').onclick = () => csvDownload(`${state.area ? 'chiangmai-' : ''}trend-${state.category}-${shownDate()}.csv`, [
     ['ครั้งที่', 'เวลาอัปโหลด', 'จำนวนชิ้นงาน', 'เวลาเปรียบเทียบ', 'ระยะเวลา(นาที)', 'ผลต่างจำนวนชิ้น', 'เปอร์เซ็นต์เปลี่ยนแปลง', 'อัตราลดลงต่อชั่วโมง', 'แนวโน้ม', ...(state.admin ? ['หมายเหตุ'] : [])],
     ...(state.trendRows || []).map(r => [r.seq, r.point.label, r.point.qty ?? '', r.base?.label ?? '', r.cmp?.minutes ?? '', r.cmp?.comparable ? r.cmp.diff : '',
