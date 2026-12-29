@@ -10,9 +10,9 @@ const stamp = at => Date.parse(at + ':00+07:00');
 
 /** What the page can show: which parcels count for each choice. */
 const STATES = {
-  both: { label: 'ทั้งสองสถานะ', file: 'nophoto-waiting', none: 'ไม่พบชิ้นงานที่ไม่ได้ถ่ายภาพหรือรอภาพ', of: o => o.nophoto + o.waiting },
-  nophoto: { label: 'ไม่ได้ถ่ายภาพ (NoPhoto)', file: 'nophoto', none: 'ไม่พบชิ้นงานที่ไม่ได้ถ่ายภาพ', of: o => o.nophoto },
-  waiting: { label: 'รอภาพ (Waiting)', file: 'waiting', none: 'ไม่พบชิ้นงานที่รอภาพ', of: o => o.waiting }
+  both: { label: 'ทั้งสองสถานะ', code: '', file: 'nophoto-waiting', none: 'ไม่พบชิ้นงานที่ไม่ได้ถ่ายภาพหรือรอภาพ', of: o => o.nophoto + o.waiting },
+  nophoto: { label: 'ไม่ได้ถ่ายภาพ', code: ' (NoPhoto)', file: 'nophoto', none: 'ไม่พบชิ้นงานที่ไม่ได้ถ่ายภาพ', of: o => o.nophoto },
+  waiting: { label: 'รอภาพ', code: ' (Waiting)', file: 'waiting', none: 'ไม่พบชิ้นงานที่รอภาพ', of: o => o.waiting }
 };
 /** Rounds read before Waiting was kept have no fifth figure per office. */
 export const hasWaiting = round => round.parts.every(p => p.offices.every(o => o.length > 4));
@@ -106,7 +106,7 @@ export function initPhotos({ api, toast, csvDownload, pagerHtml, every, signedOu
     const { all, items, rows } = rowsOf(), byItem = view.tab === 'items', { of, none: nothing } = STATES[view.state], total = f => all.reduce((s, o) => s + f(o), 0), pages = Math.max(1, Math.ceil(rows.length / PAGE)), full = every();
     view.page = Math.min(Math.max(1, view.page), pages);
     const from = full ? 0 : (view.page - 1) * PAGE, page = full ? rows : rows.slice(from, from + PAGE);
-    $('photoState').innerHTML = Object.entries(STATES).map(([k, v]) => `<button type="button" data-state="${k}" class="${view.state === k ? 'active' : ''}" aria-pressed="${view.state === k}">${v.label} (${fmtInt(total(v.of))})</button>`).join('');
+    $('photoState').innerHTML = Object.entries(STATES).map(([k, v]) => `<button type="button" data-state="${k}" class="${view.state === k ? 'active' : ''}" aria-pressed="${view.state === k}">${v.label}<span class="hide-sm">${v.code}</span> (${fmtInt(total(v.of))})</button>`).join('');
     $('photoTabs').innerHTML = [['items', 'รายชิ้น', total(of)], ['no', 'สรุปรายที่ทำการ', all.filter(of).length], ['all', 'ทุกที่ทำการ', all.length]]
       .map(([k, t, n]) => `<button type="button" data-tab="${k}" class="${view.tab === k ? 'active' : ''}" aria-pressed="${view.tab === k}">${t} (${fmtInt(n)})</button>`).join('');
     const none = !latest() ? 'ยังไม่มีข้อมูลของวันที่เลือก' : byItem && !items ? 'รอบนี้ดึงก่อนที่ระบบจะเก็บรายละเอียดรายชิ้น กด "ดึงข้อมูลตอนนี้"' : view.state !== 'nophoto' && !hasWaiting(latest()) && !rows.length ? 'รอบนี้ดึงก่อนที่ระบบจะเก็บสถานะ Waiting กด "ดึงข้อมูลตอนนี้"' : $('photoSearch').value.trim() ? 'ไม่พบรายการที่ค้นหา' : nothing;
