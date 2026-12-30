@@ -346,3 +346,14 @@ test('a computer allowed once sends its own rounds without a sign-in, and nothin
   assert.equal((await send('upload', { ...set, group: '6-7' }, second)).status, 401); assert.equal((await send('rounds', round, second)).status, 401); assert.deepEqual((await call('keys')).data.keys, []);
   await call('delete', { id: saved.id });
 });
+
+test('a first request cut off while it prepares the database does not lock out later requests or timed rounds', async () => {
+  const DB = createD1(':memory:'), batch = DB.batch;
+  DB.batch = () => { DB.batch = batch; return new Promise(() => {}); }; // like the live Worker: work of a request that has ended never settles
+  const e = { DB, ADMIN_PASSWORD: 'pw-test-only', SESSION_SECRET: 'y'.repeat(40) };
+  const get = () => worker.fetch(new Request('https://t.local/api/session'), e);
+  const wait = p => Promise.race([p, new Promise(r => { setTimeout(() => r({ status: 'stuck' }), 1000); })]);
+  get();
+  assert.equal((await wait(get())).status, 200);
+  assert.notEqual((await wait(worker.scheduled({ scheduledTime: Date.parse('2026-12-21T20:00:00Z') }, e)))?.status, 'stuck');
+});

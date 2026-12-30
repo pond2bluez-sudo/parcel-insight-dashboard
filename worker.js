@@ -37,14 +37,13 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS upload_keys (machine_id TEXT PRIMARY KEY, machine TEXT NOT NULL DEFAULT '', key_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, used_at TEXT)`,
   ...PHOTO_SCHEMA
 ];
-const schemaReady = new WeakMap();
-function ensureSchema(env) {
-  let p = schemaReady.get(env.DB);
-  if (!p) {
-    p = env.DB.batch(SCHEMA.map(s => env.DB.prepare(s))).catch(e => { schemaReady.delete(env.DB); throw e; });
-    schemaReady.set(env.DB, p);
-  }
-  return p;
+// Remembers only that the tables are there, never the running work: a promise of a request that was cut off
+// never settles, and every later request that waits for it fails. Doing the work twice is harmless.
+const schemaReady = new WeakSet();
+async function ensureSchema(env) {
+  if (schemaReady.has(env.DB)) return;
+  await env.DB.batch(SCHEMA.map(s => env.DB.prepare(s)));
+  schemaReady.add(env.DB);
 }
 
 export default {
@@ -57,6 +56,7 @@ export default {
       }
       return secure(await env.ASSETS.fetch(request));
     } catch (error) {
+      console.error('api', url.pathname, error?.message); // seen only in the Worker log
       return secure(json({ error: 'ระบบประมวลผลคำขอไม่สำเร็จ' }, 500));
     }
   },
